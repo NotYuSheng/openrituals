@@ -5,6 +5,7 @@ import {
   placeOf,
   planChanges,
   planChecks,
+  planLabelChanges,
   planTicket,
   sortingSettingsProblem,
   sortLabelChange,
@@ -284,6 +285,89 @@ describe("sorting issues into the backlog (#335)", () => {
       add: [],
       remove: [],
     });
+  });
+  it("gives planned tickets To Do, and takes it back when they leave the sprint (#631)", () => {
+    const L = { ...S, todo: ["status::to do"], planned: "status::To Do", epics: ["epic"] };
+    const t = (labels: string[], over: Partial<PlanTicket> = {}): PlanTicket => ({
+      ref: "a#1",
+      workItemId: null,
+      title: "a#1",
+      webUrl: "",
+      type: "Issue",
+      labels,
+      inSprint: false,
+      carryOver: false,
+      assignees: [],
+      startDate: null,
+      dueDate: null,
+      remaining: 0,
+      ready: false,
+      started: false,
+      place: placeOf(labels, over.inSprint ? { ...L, backlog: null } : L),
+      ...over,
+    });
+    const plan = (x: PlanTicket, planned = true, labels = L) => {
+      const c = planLabelChanges(
+        planned ? [{ ref: x.ref }] : [],
+        new Map([[x.ref, x]]),
+        [],
+        labels,
+      );
+      const one = c.get(x.ref);
+      return one ? [one.add, one.remove] : null;
+    };
+    const To = "status::To Do";
+    expect(plan(t(["Status::in refinement"]))).toEqual([[To], ["Status::in refinement"]]);
+    expect(plan(t(["status::New", "bug"]))).toEqual([[To], ["status::New"]]);
+    expect(plan(t([]))).toEqual([[To], []]);
+    // In the sprint already, and never moved on.
+    expect(plan(t(["status::In Refinement"], { inSprint: true }))?.[0]).toEqual([To]);
+    // To Do already; started; an epic; blocked and nothing else; no To Do label in the group.
+    expect(plan(t(["status::to do"]))).toBeNull();
+    expect(plan(t(["status::In Refinement"], { started: true }))).toBeNull();
+    expect(plan(t(["epic", "status::New"]))).toBeNull();
+    expect(plan(t(["status::Blocked"]))).toBeNull();
+    expect(plan(t(["status::New"]), true, { ...L, planned: null })).toBeNull();
+    // Taken out of the sprint: back to the backlog, unless it was started or never To Do.
+    const out = { inSprint: true };
+    expect(plan(t([To], out), false)).toEqual([["status::In Refinement"], [To]]);
+    expect(plan(t([To], { ...out, started: true }), false)).toBeNull();
+    expect(plan(t(["bug"], out), false)).toBeNull();
+    // Ready needs no Backlog beside it; Blocked stays on.
+    expect(plan(t([To, S.sorted[0] as string], out), false)).toEqual([[], [To]]);
+    // Ready in the same scope: To Do would take it off on Premium, so it stays; else it gets both.
+    const ready = { ready: true };
+    const R = { ...L, sorted: ["status::ready", "ready"] };
+    expect(plan(t(["status::ready"], ready), true, R)).toBeNull();
+    expect(plan(t(["ready"], ready), true, R)).toEqual([[To], []]);
+    expect(plan(t(["status::ready", "status::In Refinement"], ready), true, R)).toEqual([
+      [To],
+      ["status::In Refinement"],
+    ]);
+    // A status the settings don't name isn't replaced, nor doubled.
+    expect(plan(t(["status::Testing"]))).toBeNull();
+    expect(plan(t(["status::Blocked", "status::In Refinement"]))).toBeNull();
+    // Blocked on top of a status: the status changes, Blocked stays.
+    const P = { ...L, blocked: "blocked", blockedAll: ["blocked"] };
+    const held = t(["blocked", "status::In Refinement"], { place: "blocked" });
+    expect(plan(held, true, P)).toEqual([[To], ["status::In Refinement"]]);
+    // From the sprint to Blocked: no longer To Do.
+    const sprint = t([To], out);
+    const toBlocked = (labels: typeof L) => {
+      const c = planLabelChanges(
+        [],
+        new Map([["a#1", sprint]]),
+        [{ ref: "a#1", to: "blocked" }],
+        labels,
+      );
+      return [c.get("a#1")?.add, c.get("a#1")?.remove];
+    };
+    expect(toBlocked(P)).toEqual([["blocked", "status::In Refinement"], [To]]);
+    expect(toBlocked({ ...L, blocked: "status::Blocked" })).toEqual([["status::Blocked"], [To]]);
+    const back = t([To], out);
+    expect(
+      planChanges([], new Map([[back.ref, back]]), [], L).find((c) => c.kind === "label"),
+    ).toMatchObject({ from: "To Do (status::To Do)", to: "Backlog (status::In Refinement)" });
   });
   it("lists sorting as label changes, never for planned tickets", () => {
     const t = (ref: string, labels: string[]) =>

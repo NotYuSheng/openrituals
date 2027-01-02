@@ -30,6 +30,13 @@ export const SortLabelsSchema = z
     todo: z.array(z.string()).default([]).meta({
       description: "Labels meaning planned and not started: off when it goes back",
     }),
+    planned: z.string().nullable().default(null).meta({
+      description:
+        "The To Do label a ticket planned into the sprint gets, as GitLab spells it; null when the group has none",
+    }),
+    epics: z.array(z.string()).default([]).meta({
+      description: "Labels of epics, which run across sprints: planning leaves their status alone",
+    }),
     sorted: z.array(z.string()).meta({
       description: "Labels meaning it's been sorted already: Ready, and the other status labels",
     }),
@@ -114,6 +121,105 @@ export function sortLabelChange(
       ]),
     ],
   };
+}
+
+/** "status" of "status::To Do": GitLab keeps one label per scope (on Free, nothing enforces it). */
+const scopeOf = (label: string) => {
+  const at = label.lastIndexOf("::");
+  return at > 0 ? label.slice(0, at).toLowerCase() : null;
+};
+
+export interface LabelChange {
+  /** What the ticket was, and what it becomes, in a word. */
+  from: string;
+  to: string;
+  add: string[];
+  remove: string[];
+}
+
+type Labelled = Pick<PlanTicket, "labels" | "started" | "type">;
+
+const ownLabels = (t: Labelled, xs: readonly (string | null)[]) => {
+  const want = lower(xs.filter((x): x is string => Boolean(x)));
+  return t.labels.filter((l) => want.has(l.toLowerCase()));
+};
+
+/** Started, or an epic: planning leaves its status alone. */
+const keepsStatus = (t: Labelled, s: SortLabels) =>
+  t.started || t.type === "Epic" || ownLabels(t, s.epics).length > 0;
+
+/**
+ * The label change for a To Do ticket that leaves the sprint (#631), or null: back to the backlog
+ * (one marked Ready needs no other label), unless it's been started. Blocked stays on.
+ */
+export function backToBacklog(t: Labelled, s: SortLabels | null): LabelChange | null {
+  if (!s || keepsStatus(t, s)) return null;
+  const remove = ownLabels(t, [s.planned, ...s.todo]);
+  if (remove.length === 0) return null;
+  return { from: "To Do", to: "Backlog", add: sortLabelChange(t.labels, "backlog", s).add, remove };
+}
+
+/** To Do on a planned ticket in place of Backlog or "not sorted yet" (#631); null: as it is. */
+function toDo(t: PlanTicket, s: SortLabels): LabelChange | null {
+  const { planned } = s;
+  if (!planned || keepsStatus(t, s)) return null;
+  const backlog = ownLabels(t, [s.backlog]);
+  const before = [...backlog, ...ownLabels(t, s.unsorted)];
+  const has = ownLabels(t, [planned, ...s.todo]);
+  if (!has.length) {
+    // Another status, one the settings don't name included: To Do would replace it, or be a second.
+    const scope = scopeOf(planned);
+    // Ready in To Do's scope stays as it is: where GitLab keeps one per scope, To Do would take it
+    // off. Beside a Backlog of that scope, GitLab doesn't keep to one, so both can be.
+    const fine = new Set([...before, ...(t.ready && before.length ? ownLabels(t, s.sorted) : [])]);
+    if (scope && t.labels.some((l) => scopeOf(l) === scope && !fine.has(l))) return null;
+    // Blocked alone is a status to some teams.
+    if (t.place === "blocked" && !before.length) return null;
+  }
+  if (has.length && !before.length) return null;
+  return {
+    from: backlog.length ? "Backlog" : before.length ? "Unsorted" : t.ready ? "Ready" : "No status",
+    to: "To Do",
+    add: has.length ? [] : [planned],
+    remove: before,
+  };
+}
+
+/**
+ * Every label change writing the plan makes, by ticket: sorting (#335); To Do on planned tickets,
+ * and back to the backlog for ones taken out of the sprint (#631). The preview and the write both
+ * use this, so what's written is what was shown.
+ */
+export function planLabelChanges(
+  items: readonly Pick<PlanItemInput, "ref">[],
+  tickets: ReadonlyMap<string, PlanTicket>,
+  sorting: readonly PlanSort[],
+  s: SortLabels | null,
+): Map<string, LabelChange> {
+  const out = new Map<string, LabelChange>();
+  if (!s) return out;
+  const planned = new Set(items.map((i) => i.ref));
+  for (const { ref, to } of sorting) {
+    const t = tickets.get(ref);
+    if (!t || planned.has(ref) || t.place === to) continue;
+    const c = sortLabelChange(t.labels, to, s);
+    // Out of the sprint into Blocked: no longer To Do either. Blocked goes on top of the backlog,
+    // unless it's a status of its own.
+    const back = t.inSprint && to === "blocked" ? backToBacklog(t, s) : null;
+    if (back) {
+      const scope = s.blocked && scopeOf(s.blocked);
+      c.add.push(...back.add.filter((l) => !scope || scopeOf(l) !== scope));
+      c.remove.push(...back.remove);
+    }
+    if (c.add.length || c.remove.length)
+      out.set(ref, { from: back ? back.from : PLACE_NAME[t.place], to: PLACE_NAME[to], ...c });
+  }
+  for (const t of tickets.values()) {
+    if (out.has(t.ref)) continue;
+    const c = planned.has(t.ref) ? toDo(t, s) : t.inSprint ? backToBacklog(t, s) : null;
+    if (c) out.set(t.ref, c);
+  }
+  return out;
 }
 
 const PLACE_NAME: Record<Place, string> = {
@@ -527,18 +633,14 @@ export function planChanges(
 ): PlanChange[] {
   const changes: PlanChange[] = [];
   const planned = new Set(items.map((i) => i.ref));
-  // Sorting (#335): labels, for tickets not planned into the sprint.
-  for (const s of sorting) {
-    const t = tickets.get(s.ref);
-    if (!t || !labels || planned.has(s.ref) || t.place === s.to) continue;
-    const { add, remove } = sortLabelChange(t.labels, s.to, labels);
-    if (!add.length && !remove.length) continue;
+  for (const [ref, c] of planLabelChanges(items, tickets, sorting, labels)) {
+    const named = (name: string, xs: string[]) => (xs.length ? `${name} (${xs.join(", ")})` : name);
     changes.push({
-      ref: t.ref,
-      title: t.title,
+      ref,
+      title: tickets.get(ref)?.title ?? ref,
       kind: "label",
-      from: `${PLACE_NAME[t.place]}${remove.length ? ` (${remove.join(", ")})` : ""}`,
-      to: `${PLACE_NAME[s.to]}${add.length ? ` (${add.join(", ")})` : ""}`,
+      from: named(c.from, c.remove),
+      to: named(c.to, c.add),
     });
   }
   for (const item of items) {

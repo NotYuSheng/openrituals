@@ -1193,7 +1193,7 @@ const CHANGE_NAME = {
   remove: "Take out of sprint",
   assignee: "Assignee",
   dates: "Dates",
-  label: "Sorted (labels)",
+  label: "Status label",
 } as const;
 
 /** Planned work against available days, with a mark at the limit. */

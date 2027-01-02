@@ -483,6 +483,7 @@ async function setup(
     closed: [] as number[],
     starts: {} as Record<string, string>,
     busy: false,
+    groupLabels: [] as string[],
     /** Labels by iid, for the sprint's tickets. */
     labels: {} as Record<number, string[]>,
     closings: (
@@ -522,6 +523,7 @@ async function setup(
       items: planning.backlogCut ? [] : backlog.map((b) => ({ ...b })),
       truncated: planning.backlogCut,
     }),
+    groupLabels: async () => planning.groupLabels,
     unexplainedClosings: async (_s: Session, _g: string, where: object) => ({
       found: planning.closings("milestoneTitle" in where),
       truncated: false,
@@ -3664,6 +3666,58 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       planning: { blockedLabel: "on-hold" },
     });
     expect(bad.status).toBe(400);
+  });
+
+  it("changes a planned ticket's label to To Do, as GitLab spells it (#631)", async () => {
+    const { as, writes, backlog, planning, clock } = await setup();
+    backlog[0] = {
+      ...(backlog[0] as (typeof backlog)[number]),
+      workItemId: "gid://gitlab/WorkItem/7",
+      labels: ["status::Backlog"],
+    } as (typeof backlog)[number];
+    planning.groupLabels = ["bug", "status::To Do"];
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      planning: { backlogLabel: "status::Backlog", unsortedLabels: ["status::New"] },
+    });
+    const url =
+      "/api/v1/plans?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1&today=2026-11-23";
+    const now = await (await as("jordan").get(url)).json();
+    const ref = "my-team/core#7";
+    const saved = await (
+      await as("jordan").send("PUT", url, {
+        goal: "",
+        items: [
+          ...now.items,
+          { ref, assignees: ["sam"], startDate: null, dueDate: null, dropFirst: false },
+        ],
+      })
+    ).json();
+    expect(
+      saved.changes.find((c: { ref: string; kind: string }) => c.ref === ref && c.kind === "label"),
+    ).toMatchObject({ from: "Backlog (status::Backlog)", to: "To Do (status::To Do)" });
+    const commit = url.replace("/plans?", "/plans/commit?");
+    await as("jordan").send("POST", commit, { overrideReason: "testing labels" });
+    expect(writes.filter((w) => w.id === ref)).toEqual([
+      { id: ref, change: { labels: { add: ["status::To Do"], remove: ["status::Backlog"] } } },
+    ]);
+    // Taken out: its label goes first, so it isn't lost when the rest fails (core#2 always does).
+    planning.labels[2] = ["status::To Do"];
+    clock.t += 6 * 60_000;
+    writes.length = 0;
+    await as("jordan").send("PUT", url, {
+      goal: "",
+      items: now.items.filter((i: { ref: string }) => i.ref !== "my-team/core#2"),
+    });
+    const failed = await (
+      await as("jordan").send("POST", commit, { overrideReason: "testing labels" })
+    ).json();
+    expect(failed.results).toContainEqual(
+      expect.objectContaining({ ref: "my-team/core#2", ok: false }),
+    );
+    expect(writes).toContainEqual({
+      id: "my-team/core#2",
+      change: { labels: { add: ["status::Backlog"], remove: ["status::To Do"] } },
+    });
   });
 
   it("shows referenced tickets' titles, read as the reader (#221)", async () => {
@@ -10733,6 +10787,24 @@ describe("sprint session API", () => {
     expect((await patch(as, "jordan", { decisions: { "my-team/core#3": "close" } })).status).toBe(
       400,
     );
+  });
+
+  it("puts Backlog back on a To Do ticket the review sends to the backlog (#631)", async () => {
+    const { as, writes, planning } = await setup();
+    planning.groupLabels = ["status::To Do", "status::Backlog"];
+    planning.labels[3] = ["status::To Do"];
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      planning: { backlogLabel: "status::backlog" },
+    });
+    await patch(as, "jordan", { decisions: { "my-team/core#3": "backlog" } });
+    await as("jordan").send("POST", S.replace("/sessions?", "/sessions/apply?"));
+    expect(writes).toEqual([
+      {
+        id: "my-team/core#3",
+        change: { labels: { add: ["status::Backlog"], remove: ["status::To Do"] } },
+      },
+      { id: "gid://gitlab/WorkItem/3", change: { milestoneId: null } },
+    ]);
   });
 
   it("leaves a ticket closed after its decision alone, and shows the plan's goal", async () => {

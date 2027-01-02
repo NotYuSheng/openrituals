@@ -4978,6 +4978,22 @@
                 "default": [],
                 "description": "Labels meaning planned and not started: off when it goes back"
               },
+              "planned": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "description": "The To Do label a ticket planned into the sprint gets, as GitLab spells it; null when the group has none"
+              },
+              "epics": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": [],
+                "description": "Labels of epics, which run across sprints: planning leaves their status alone"
+              },
               "sorted": {
                 "type": "array",
                 "items": {

@@ -87,6 +87,18 @@ const hasTodo = (rules: StageRules) => {
   return todoLabels.length > 0 && !todoLabels.some((l) => taken.has(l.toLowerCase()));
 };
 
+/** The team's To Do labels, without any it uses for another stage. */
+export const freeTodoLabels = (rules: StageLabels): string[] => {
+  const taken = takenLabels(rules);
+  return rules.planning.todoLabels.filter((l) => !taken.has(l.toLowerCase()));
+};
+
+/** A label as GitLab spells it, among those it has: another spelling would make a new one. */
+export const labelAsSpelled = (names: readonly string[], label: string): string | null =>
+  names.find((n) => n === label) ??
+  names.find((n) => n.toLowerCase() === label.toLowerCase()) ??
+  null;
+
 type Labelled = Pick<z.infer<typeof SprintItemSchema>, "labels">;
 
 /**

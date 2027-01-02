@@ -2,6 +2,7 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   ApplyResultSchema,
   addDays,
+  backToBacklog,
   ConfirmEstimateSchema,
   CriteriaSchema,
   DEFAULT_AGENDA,
@@ -15,6 +16,7 @@ import {
   FeedbackInputSchema,
   HOURS_PER_DAY,
   isSpike,
+  isStarted,
   isWaiting,
   type Milestone,
   moveTargets,
@@ -65,7 +67,7 @@ import type { Member, Team } from "./directory.js";
 import { agentRefusal } from "./drafts.js";
 import { estimateSetter, estimateToConfirm } from "./estimates.js";
 import { settingsOf } from "./health.js";
-import { goalPartsOf, ownMilestone, sortLabelsOf } from "./planning.js";
+import { goalPartsOf, ownMilestone, sortLabelsIn, sortLabelsOf } from "./planning.js";
 import { localNow } from "./push.js";
 import { type AvailabilityDeps, errors, groupParam, plainFail, stored } from "./routes.js";
 import { groupProjects } from "./standup.js";
@@ -2473,6 +2475,14 @@ export function registerSessionRoutes(
       const now = await load(d, session, team, me, m, true, timeZone);
       const { data: sprint } = await d.sprints.sprint(session, team.group.path, m.id);
       const ids = new Map(sprint.items.map((i) => [i.ref, i.workItemId]));
+      // Back in the backlog, a ticket planned as To Do says so again (#631).
+      const { settings } = readTeamSettings(
+        await stored(d.availability.store.getSettings(team.group.id)),
+      );
+      const sortLabels = Object.values(now.decisions).includes("backlog")
+        ? await sortLabelsIn(d.sprints, session, team, settings)
+        : null;
+      const items = new Map(sprint.items.map((i) => [i.ref, i]));
       // Moves go only to an open, later sprint (#471): one closed since it was chosen is refused
       // before anything is written; read fresh, and only when a move is still to be made (one
       // carried out already doesn't block what's left, #472 review).
@@ -2533,6 +2543,18 @@ export function registerSessionRoutes(
           continue;
         }
         try {
+          const item = items.get(ref);
+          const label =
+            decision === "backlog" && item && !reopen
+              ? backToBacklog(
+                  { ...item, started: isStarted(item, settings.statusLabels) },
+                  sortLabels,
+                )
+              : null;
+          // First, so a ticket whose label failed is still here for the next try.
+          if (label) {
+            await d.sprints.changeLabels(session, ref, { add: label.add, remove: label.remove });
+          }
           await d.sprints.updateWorkItem(
             session,
             id,

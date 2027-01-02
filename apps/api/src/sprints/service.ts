@@ -57,6 +57,11 @@ export class SprintService {
     return this.source.backlog(session, group);
   }
 
+  /** The group's labels and its parents', as GitLab spells them, read fresh. */
+  groupLabels(session: Session, group: string) {
+    return this.source.groupLabels(session, group);
+  }
+
   /** Tickets closed with nothing saying why, with who closed each, read fresh. */
   unexplainedClosings(
     session: Session,

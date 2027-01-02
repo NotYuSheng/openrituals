@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2027-01-02-plan-to-do-label",
+    date: "2027-01-02",
+    title: "Planning a ticket changes its status to To Do",
+    text: "Writing the plan to GitLab now changes Backlog to To Do on the tickets you planned, and back again on ones you take out. Started tickets keep their status, and the preview shows each change first.",
+    area: "Planning",
+  },
+  {
     id: "2027-01-02-epic-and-closing-checks",
     date: "2027-01-02",
     title: "Two more status checks on the Roadmap",

@@ -95,7 +95,7 @@ you add the new one; on Premium and Ultimate, GitLab does it for you.
 | -------------------------------------------------- | --------------------------------------------------------------------------------- |
 | Work happens with no issue                         | The standup asks for a ticket for what got done and what's next                   |
 | Everything stays In Progress until the sprint ends | Change it the moment it's ready to check: Review tells others it's their turn     |
-| An issue is planned, but still says Backlog        | Look at the Roadmap's list after planning                                         |
+| An issue is planned, but still says Backlog        | Plan it in OpenRituals: writing the plan changes it to To Do                      |
 | Closed issues still say Draft or Backlog           | Change the status before you close; the Roadmap lists those in the sprint         |
 | Nobody knows why something was dropped             | One comment when you close it: "Duplicate of core#12", "No longer needed since …" |
 

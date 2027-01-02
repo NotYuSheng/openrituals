@@ -279,6 +279,23 @@ export class GitLabSprintSource {
     return { items, truncated };
   }
 
+  /** The group's labels and its parents', as GitLab spells them; at most a few pages. */
+  async groupLabels(session: Session, group: string): Promise<string[]> {
+    const names: string[] = [];
+    for (let page = 1; page <= 5; page++) {
+      const res = await this.client.fetch(
+        session,
+        `/api/v4/groups/${encodeURIComponent(group)}/labels?include_ancestor_groups=true&per_page=100&page=${page}`,
+        { signal: AbortSignal.timeout(10_000) },
+      );
+      if (!res.ok) throw new GitLabError(`GitLab answered ${res.status}`, res.status);
+      const list = (await res.json()) as { name: string }[];
+      names.push(...list.map((l) => l.name));
+      if (list.length < 100) break;
+    }
+    return names;
+  }
+
   /**
    * Tickets closed with nothing on them saying why, and who closed each: a milestone's, or those
    * in no milestone closed since a day. GitLab itself says why for one moved to another project or
