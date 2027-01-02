@@ -122,8 +122,8 @@ export type Filter = "all" | "overdue" | "need_dates" | "no_status" | "not_start
 export interface Undated {
   item: SprintItem;
   status: Status;
-  /** The date that would draw it. */
-  missing: "start date" | "due date";
+  /** All it lacks, the date that would draw it among them. */
+  missing: TrayItem["missing"];
 }
 
 export interface Lane {
@@ -524,7 +524,7 @@ export function buildRoadmap(
     laneFor(item, groupBy, status, lanes, hidden).undated.push({
       item,
       status,
-      missing: means === "finished" ? "start date" : "due date",
+      missing: tray.find((t) => t.item.ref === item.ref)?.missing ?? [],
     });
   }
 

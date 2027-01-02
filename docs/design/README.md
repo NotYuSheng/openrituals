@@ -15,7 +15,7 @@ shows its pages as tabs underneath. On phones, a bottom tab bar:
 - **Roadmap.** Swimlanes by person; one row per ticket; bar from start to due date; a
   hatched tail from a missed due date to today; leave and exams on each person's row;
   today and sprint-end markers. Filter chips: overdue, need dates, no status label, not
-  started past start date. Tray of tickets that can't be placed (no dates). Copy as
+  started past start date. Tickets that can't be drawn (no dates) are in their row, saying what to set. Copy as
   Mermaid. Phone: list grouped by person with a mini timeline per ticket.
 - **Health.** Per person: reported RAG vs RAG from tickets with reasons; estimated work vs
   available days vs days left; strip of remaining days with time off. "Needs attention"

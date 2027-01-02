@@ -126,10 +126,16 @@ describe("buildRoadmap", () => {
   it("keeps a ticket without a due date in its row, with no bar (#625)", () => {
     const r = buildRoadmap(sprint([item(1), item(2, { dueDate: null })]), "2026-11-15");
     expect(r.lanes.flatMap((l) => l.undated.map((u) => [u.item.iid, u.missing]))).toEqual([
-      [2, "due date"],
+      [2, ["due date"]],
     ]);
     expect(r.tray.map((t) => t.item.iid)).toEqual([2]);
     expect(r.lanes.flatMap((l) => l.bars.map((b) => b.item.iid))).toEqual([1]);
+  });
+
+  it("says all an undated ticket lacks, whatever the rows are (#626 review)", () => {
+    const bare = item(1, { startDate: null, dueDate: null, assignees: [] });
+    const r = buildRoadmap(sprint([bare]), "2026-11-15", { groupBy: "project" });
+    expect(r.lanes[0]?.undated[0]?.missing).toEqual(["start date", "due date", "assignee"]);
   });
 
   it("widens to include today and bars outside the milestone, within a cap", () => {
@@ -469,8 +475,8 @@ describe("where the due date means the day it was finished (#533)", () => {
     expect(r.counts.need_dates).toBe(2);
     // In their rows, saying so; the one nobody has started isn't.
     expect(r.lanes.flatMap((l) => l.undated.map((u) => [u.item.iid, u.missing]))).toEqual([
-      [2, "start date"],
-      [3, "start date"],
+      [2, ["start date"]],
+      [3, ["start date"]],
     ]);
     expect(r.tray.map((t) => [t.item.iid, t.missing])).toEqual([
       [2, ["start date"]],

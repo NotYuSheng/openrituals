@@ -242,11 +242,16 @@ function StatusChip({ status }: { status: Status }) {
   );
 }
 
-/** Where a ticket's bar would be (#625): the date it lacks, and where to set it. */
+/** "start date, due date or assignee" */
+const orList = (xs: readonly string[]) =>
+  xs.length > 1 ? `${xs.slice(0, -1).join(", ")} or ${xs.at(-1)}` : (xs[0] ?? "");
+
+/** Where a ticket's bar would be (#625): what it lacks, and where to set it. */
 function MissingDate({ missing }: { missing: Undated["missing"] }) {
   return (
     <span className="rounded-[3px] border border-dashed border-input bg-card px-2 py-1 text-xs text-ink-2">
-      <span className="font-semibold text-warn-ink">No {missing}</span>: set it in GitLab to draw it
+      <span className="font-semibold text-warn-ink">No {orList(missing)}</span>: set{" "}
+      {missing.length > 1 ? "them" : "it"} in GitLab to draw it
     </span>
   );
 }
