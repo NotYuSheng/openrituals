@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Markdown, WritePreview } from "./Markdown.js";
-import { withoutFrontMatter } from "./MarkdownFile.js";
+import { decodeFile, withoutFrontMatter } from "./MarkdownFile.js";
 
 const ctx = {
   gitlabUrl: "https://gitlab.example.com",
@@ -150,5 +150,26 @@ describe("attached Markdown files", () => {
   it("drop the settings block at the top, but not a rule", () => {
     expect(withoutFrontMatter("---\ntitle: Plan\ntags:\n  - a\n---\n# Plan\n")).toBe("# Plan\n");
     expect(withoutFrontMatter("---\nJust text\n---\nMore")).toBe("---\nJust text\n---\nMore");
+    // Only to the first ---: a slide deck keeps its slides.
+    expect(withoutFrontMatter("---\nmarp: true\n---\n# One\n\n---\n\n# Two")).toBe(
+      "# One\n\n---\n\n# Two",
+    );
+    const list = "---\n# Plan\n\n- one\n\n---\nRest";
+    expect(withoutFrontMatter(list)).toBe(list);
+    const unclosed = `---\na: b\n${"--flag: meaning\n".repeat(5000)}`;
+    expect(withoutFrontMatter(unclosed)).toBe(unclosed);
+  });
+
+  it("read UTF-16 as Windows writes it, and number a list from where it starts", () => {
+    expect(decodeFile(new Uint8Array([0xff, 0xfe, 0x48, 0, 0x69, 0]))).toBe("Hi");
+    expect(decodeFile(new TextEncoder().encode("Café"))).toBe("Café");
+    expect(file("5. Five\n6. Six")).toContain('<ol start="5"');
+  });
+
+  it("link a bare #12 by the project the file names, whatever was picked beside it", () => {
+    const out = renderToStaticMarkup(
+      <Markdown file text="See core#3, then #12" ctx={{ ...ctx, defaultProject: null }} />,
+    );
+    expect(out).toContain("/my-team/core/-/issues/12");
   });
 });

@@ -170,7 +170,11 @@ const COMPONENTS: Components = {
         <span className="sr-only">{checked ? "Done: " : "To do: "}</span>
       </span>
     ) : null,
-  ol: ({ children }) => <ol className="list-decimal pl-5">{children}</ol>,
+  ol: ({ children, start }) => (
+    <ol start={start} className="list-decimal pl-5">
+      {children}
+    </ol>
+  ),
   blockquote: ({ children }) => (
     <blockquote className="flex flex-col gap-3 border-l-4 border-border pl-3 text-muted-foreground">
       {children}
@@ -217,9 +221,27 @@ const FILE_HEADING = "font-bold leading-snug";
 const FILE_COMPONENTS: Components = {
   ...COMPONENTS,
   a: (props) => {
-    const { href, children, className } = props;
-    const footnote = "data-footnote-ref" in props || "data-footnote-backref" in props;
-    if (!footnote && !(href && (/^(https?:|mailto:)/i.test(href) || isAttachmentLink(href)))) {
+    const { href, children, className, node: _, ...rest } = props;
+    if ("data-footnote-ref" in props || "data-footnote-backref" in props) {
+      return (
+        <a
+          href={href}
+          {...rest}
+          className={link}
+          onClick={(e) => {
+            // Moved to here, not by the address: a changed address closes some panels behind it.
+            e.preventDefault();
+            const to = document.getElementById(decodeURIComponent(href?.slice(1) ?? ""));
+            if (to && to.tabIndex < 0) to.tabIndex = -1;
+            to?.scrollIntoView({ block: "center" });
+            to?.focus({ preventScroll: true });
+          }}
+        >
+          {children}
+        </a>
+      );
+    }
+    if (!(href && (/^(https?:|mailto:)/i.test(href) || isAttachmentLink(href)))) {
       return <span className={className}>{children}</span>;
     }
     const A = COMPONENTS.a as (p: typeof props) => ReactNode;

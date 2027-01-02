@@ -1,6 +1,6 @@
 import type { RefContext } from "@openrituals/shared";
 import { Download, FileText } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,15 +11,31 @@ import {
 } from "@/components/ui/dialog";
 import { Markdown } from "./Markdown.js";
 
-/** Past this, showing a file would stall the page; it's downloaded instead. */
-const MAX_BYTES = 1024 * 1024;
+/** Past this, laying the page out would hold the browser up for seconds; it's downloaded instead. */
+const MAX_BYTES = 200 * 1024;
 
-/** A file's text without the settings block (front matter) some tools keep at the top. */
-export const withoutFrontMatter = (text: string) =>
-  text.replace(
-    /^\uFEFF?---[ \t]*\r?\n(?:[\w-]+:.*\r?\n|[ \t#-].*\r?\n|\r?\n)+---[ \t]*(?:\r?\n|$)/,
-    "",
-  );
+/**
+ * A file's text without the settings block (front matter) some tools keep at the top: from a
+ * first line of --- with a "key:" under it, to the next ---. Anything else is left as written.
+ */
+export function withoutFrontMatter(text: string): string {
+  const lines = text.split("\n");
+  const rule = (l: string | undefined) => l !== undefined && /^---\s*$/.test(l);
+  if (!rule(lines[0]) || !/^[\w-]+:(\s|$)/.test(lines[1] ?? "")) return text;
+  const end = lines.findIndex((l, i) => i > 0 && rule(l));
+  return end < 0 ? text : lines.slice(end + 1).join("\n");
+}
+
+/** A file's text; some Windows tools write UTF-16, and say so in the first bytes. */
+export function decodeFile(bytes: Uint8Array): string {
+  const utf16 =
+    bytes[0] === 0xff && bytes[1] === 0xfe
+      ? "utf-16le"
+      : bytes[0] === 0xfe && bytes[1] === 0xff
+        ? "utf-16be"
+        : null;
+  return new TextDecoder(utf16 ?? "utf-8").decode(bytes);
+}
 
 const NO_REFS: RefContext = {
   gitlabUrl: null,
@@ -34,8 +50,9 @@ async function read(href: string, signal: AbortSignal): Promise<Shown> {
   const res = await fetch(href, { credentials: "same-origin", signal });
   if (res.status === 410)
     return { problem: "This file has expired: the team keeps files for a set time." };
-  if (res.status === 404) return { problem: "This file was deleted." };
+  if (res.status === 404) return { problem: "This file was deleted, or you can't see it." };
   if (res.status === 401) return { problem: "You're signed out. Sign in again to read this file." };
+  if (res.status === 403) return { problem: "Only the team's people can open this file." };
   if (!res.ok) return { problem: "This file couldn't be opened. Close it and try again." };
   const tooBig = { problem: "This file is too large to show here. Download it to read it." };
   if (Number(res.headers.get("content-length")) > MAX_BYTES) {
@@ -43,7 +60,9 @@ async function read(href: string, signal: AbortSignal): Promise<Shown> {
     return tooBig;
   }
   const body = await res.blob();
-  return body.size > MAX_BYTES ? tooBig : { text: withoutFrontMatter(await body.text()) };
+  return body.size > MAX_BYTES
+    ? tooBig
+    : { text: withoutFrontMatter(decodeFile(new Uint8Array(await body.arrayBuffer()))) };
 }
 
 /** An attached Markdown file: its name, which opens it formatted, to read or to present. */
@@ -64,8 +83,7 @@ export function MarkdownFile({
       <DialogTrigger asChild>
         <button
           type="button"
-          // Room to press it (44px) without making its line taller.
-          className="relative inline-flex max-w-full items-center gap-1 text-left text-primary underline underline-offset-2 before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-['']"
+          className="inline-flex min-h-11 max-w-full items-center gap-1 text-left text-primary underline underline-offset-2"
         >
           <FileText className="size-4 shrink-0" aria-hidden="true" />
           <span className="min-w-0 break-words">{children}</span>
@@ -95,6 +113,20 @@ export function MarkdownFile({
 
 function FileBody({ href, name, ctx }: { href: string; name: string; ctx: RefContext | null }) {
   const [shown, setShown] = useState<Shown>(null);
+  // As it was when opened: the page behind may draw itself every second (a session's timer).
+  const [opened] = useState(ctx ?? NO_REFS);
+  const text = shown && "text" in shown ? shown.text : "";
+  const page = useMemo(
+    () => (
+      // A bare #12 in a file means what the file names, not the tickets picked beside it.
+      <Markdown
+        file
+        text={text}
+        ctx={{ ...opened, defaultProject: null, pickedManyProjects: false }}
+      />
+    ),
+    [text, opened],
+  );
   useEffect(() => {
     const stop = new AbortController();
     read(href, stop.signal)
@@ -117,12 +149,7 @@ function FileBody({ href, name, ctx }: { href: string; name: string; ctx: RefCon
       ) : "problem" in shown ? (
         <p role="alert">{shown.problem}</p>
       ) : shown.text.trim() ? (
-        <Markdown
-          file
-          text={shown.text}
-          // A bare #12 in a file means what the file names, not the tickets picked beside it.
-          ctx={{ ...(ctx ?? NO_REFS), defaultProject: null }}
-        />
+        page
       ) : (
         <p className="text-muted-foreground">This file is empty.</p>
       )}
