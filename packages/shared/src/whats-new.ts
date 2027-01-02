@@ -29,7 +29,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     id: "2027-01-02-working-days",
     date: "2027-01-02",
     title: "Working days beside each name on Availability",
-    text: "Who's in now has each person's working days for the sprint right after their name, and both stay in view as you scroll across the days.",
+    text: "Who's in now has each person's working days for the sprint right after their name, with how many they declared and how many are off. The name and the count stay in view as you scroll across the days.",
     area: "Availability",
   },
   {

@@ -340,3 +340,10 @@ export function sprintOn<M extends { startDate: string; dueDate: string }>(
   const length = (m: M) => daysBetween(m.startDate, m.dueDate);
   return covering.sort((a, b) => length(a) - length(b))[0] ?? null;
 }
+
+/** "23 declared, 5.5 off": where a person's working days come from (#610), under the count. */
+export function declaredText(row: { usual: number; available: number }): string {
+  if (row.usual === 0) return "none declared";
+  const off = row.usual - row.available;
+  return `${row.usual} declared, ${off === 0 ? "none" : off} off`;
+}
