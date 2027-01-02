@@ -50,7 +50,7 @@ time off and holidays is a wish.
    Tickets you plan into the sprint get the group's **To Do** label in place of Backlog (or "not
    sorted yet"), and one you take out goes back to Backlog
    (so does one the Review sends to the backlog). One that's been started keeps its
-   status, and so do epics. Without a To Do label in the GitLab group, labels stay as they are.
+   status, and so do epics and tickets whose status is Ready (`status::ready`). Without a To Do label in the GitLab group, labels stay as they are.
 3. **Pick tickets**, **Ready** ones first: those marked ready in backlog refinement come
    first; estimated tickets not marked ready are listed under **Not ready**, and ones with no
    estimate are folded away. Assign them: drag a ticket onto a person, then on to someone else

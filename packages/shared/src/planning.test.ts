@@ -335,6 +335,15 @@ describe("sorting issues into the backlog (#335)", () => {
     expect(plan(t(["bug"], out), false)).toBeNull();
     // Ready needs no Backlog beside it; Blocked stays on.
     expect(plan(t([To, S.sorted[0] as string], out), false)).toEqual([[], [To]]);
+    // Ready in the same scope: To Do would take it off on Premium, so it stays; else it gets both.
+    const ready = { ready: true };
+    const R = { ...L, sorted: ["status::ready", "ready"] };
+    expect(plan(t(["status::ready"], ready), true, R)).toBeNull();
+    expect(plan(t(["ready"], ready), true, R)).toEqual([[To], []]);
+    expect(plan(t(["status::ready", "status::In Refinement"], ready), true, R)).toEqual([
+      [To],
+      ["status::In Refinement"],
+    ]);
     // A status the settings don't name isn't replaced, nor doubled.
     expect(plan(t(["status::Testing"]))).toBeNull();
     expect(plan(t(["status::Blocked", "status::In Refinement"]))).toBeNull();

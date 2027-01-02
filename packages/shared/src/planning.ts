@@ -169,7 +169,9 @@ function toDo(t: PlanTicket, s: SortLabels): LabelChange | null {
   if (!has.length) {
     // Another status, one the settings don't name included: To Do would replace it, or be a second.
     const scope = scopeOf(planned);
-    const fine = new Set([...before, ...(t.ready ? ownLabels(t, s.sorted) : [])]);
+    // Ready in To Do's scope stays as it is: where GitLab keeps one per scope, To Do would take it
+    // off. Beside a Backlog of that scope, GitLab doesn't keep to one, so both can be.
+    const fine = new Set([...before, ...(t.ready && before.length ? ownLabels(t, s.sorted) : [])]);
     if (scope && t.labels.some((l) => scopeOf(l) === scope && !fine.has(l))) return null;
     // Blocked alone is a status to some teams.
     if (t.place === "blocked" && !before.length) return null;
