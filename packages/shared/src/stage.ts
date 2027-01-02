@@ -141,7 +141,10 @@ export function stageAdvice(
   if (item.state === "closed") {
     const left = stages.filter((s) => s !== "done" && s !== "closed" && s !== "ready");
     if (left.length > 0) {
-      const still = left.map(name).join(", ").replace(/, ([^,]*)$/, " and $1");
+      const still = left
+        .map(name)
+        .join(", ")
+        .replace(/, ([^,]*)$/, " and $1");
       return [
         {
           problem: `Closed in GitLab, but still ${still}`,
