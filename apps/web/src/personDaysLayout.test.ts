@@ -49,13 +49,13 @@ describe("someone's days (#575)", () => {
       "08 - Not working",
       "07 posted Leave (morning)",
       "05 posted ",
-      "04 - Public holiday: Founders' Day",
+      "04 - Off for everyone: Founders' Day",
       "03 - No standup",
       "02 posted ",
     ]);
   });
   it("lists only days off for someone who posted nothing", () => {
-    expect(rows([])).toEqual(["10 - Leave", "04 - Public holiday: Founders' Day"]);
+    expect(rows([])).toEqual(["10 - Leave", "04 - Off for everyone: Founders' Day"]);
   });
 });
 

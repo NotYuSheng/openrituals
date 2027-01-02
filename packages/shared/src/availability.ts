@@ -398,7 +398,9 @@ export const HolidaySchema = z
     date: isoDate,
     name: z.string(),
     off: holidayOff.default("all"),
-    calendarId: z.string(),
+    calendarId: z.string().meta({
+      description: "Its calendar; `event:` and an ID for a team event nobody works during (#601)",
+    }),
   })
   .meta({ id: "Holiday" });
 export type Holiday = z.infer<typeof HolidaySchema>;
@@ -444,12 +446,16 @@ export const HolidayInputSchema = z
   .meta({ id: "HolidayInput" });
 export type HolidayInput = z.infer<typeof HolidayInputSchema>;
 
+/** A team event nobody works during counts as a holiday (#601), under this in `calendarId`. */
+export const EVENT_DAY_OFF = "event:";
+export const isEventDayOff = (h: { calendarId: string }) => h.calendarId.startsWith(EVENT_DAY_OFF);
+
 /** A holiday's name, saying which half is worked when it's a half day (#599). */
 export const holidayTitle = (h: { name: string; off?: HolidayOff }) =>
   h.off === "pm"
-    ? `${h.name} (working the morning only)`
+    ? `${h.name} (afternoon off)`
     : h.off === "am"
-      ? `${h.name} (working the afternoon only)`
+      ? `${h.name} (morning off)`
       : h.name;
 
 export const HolidayCalendarsResponseSchema = z
@@ -502,7 +508,8 @@ export const AvailabilityResponseSchema = z
     people: z.array(TeamMemberSchema),
     timeOff: z.array(TimeOffSchema).meta({ description: "Entries overlapping from–to" }),
     holidays: z.array(HolidaySchema).meta({
-      description: "Public holidays from–to, from this group's and its parent groups' calendars",
+      description:
+        "Days off for everyone from–to: public holidays from this group's and its parent groups' calendars, and the group's own events nobody works during (#601; `calendarId` starts `event:`)",
     }),
     types: z.array(TimeOffTypeSchema).meta({ description: "The team's time-off types" }),
   })
@@ -580,21 +587,39 @@ export function holidayDates(
 }
 
 /**
- * Holidays as they're named (#600 review): each name once a date, with what the whole date comes
- * to, so one that's a half day here and a whole day in another calendar isn't called half.
+ * Holidays as they're named: each name once a date, with the half that one takes off. What else is
+ * off that day is its own line (#601), so each stays true whatever it's beside; the same name in
+ * two calendars is one holiday, a whole day if either says so (#600 review).
  */
 export function holidaysNamed<T extends { date: string; name: string; off?: HolidayOff }>(
   holidays: readonly T[],
 ): (T & { off: HolidayOff })[] {
-  const dates = holidayDates(holidays);
-  return [
-    ...new Map(
-      holidays.map((h) => [
-        `${h.date}:${h.name}`,
-        { ...h, off: dates.half(h.date) ?? ("all" as const) },
-      ]),
-    ).values(),
-  ];
+  const by = new Map<string, T & { off: HolidayOff }>();
+  for (const h of holidays) {
+    const key = `${h.date}:${h.name}`;
+    const off = h.off ?? "all";
+    const had = by.get(key);
+    by.set(key, { ...h, off: had && had.off !== off ? "all" : off });
+  }
+  return [...by.values()];
+}
+
+/** Named days off in a row as one (#602 review): a week's shutdown is a line, not seven. */
+export function holidayRuns<T extends { date: string; name: string; off: HolidayOff }>(
+  named: readonly T[],
+): (T & { to: string })[] {
+  const out: (T & { to: string })[] = [];
+  for (const h of [...named].sort((a, b) => a.date.localeCompare(b.date))) {
+    const run = out.find(
+      (r) =>
+        r.name === h.name &&
+        r.off === h.off &&
+        Date.parse(h.date) - Date.parse(r.to) === 86_400_000,
+    );
+    if (run) run.to = h.date;
+    else out.push({ ...h, to: h.date });
+  }
+  return out;
 }
 
 const NO_HOLIDAYS: HolidayDates = new Set<string>();

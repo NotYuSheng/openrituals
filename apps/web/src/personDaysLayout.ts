@@ -63,7 +63,7 @@ export function personDays(
       ),
     ].join(", ");
     // On a half day both can be why (#599).
-    const why = [holiday && `Public holiday: ${holiday}`, !day.holiday && leave]
+    const why = [holiday && `Off for everyone: ${holiday}`, !day.holiday && leave]
       .filter(Boolean)
       .join(" · ");
     if (entry) out.push({ date, entry, note: why || null, off: false });

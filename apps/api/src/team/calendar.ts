@@ -151,6 +151,26 @@ class EventError extends Error {
   }
 }
 
+/** An event nobody works during changes everyone's days (#601): a lead's to do, in a browser. */
+function assertDayOff(session: Session, me: Member) {
+  if (!me.lead) {
+    throw new EventError(
+      403,
+      "forbidden",
+      "Only a Maintainer or Owner can say nobody works during an event, or change one that does",
+    );
+  }
+  const token = browserOnly(session);
+  if (token) throw new EventError(403, token.error, token.message);
+}
+
+/** Who's changing it, for the write's own check: what was read may have changed since. */
+const actor = (session: Session, me: Member) => ({
+  gitlabUserId: me.gitlabUserId,
+  lead: me.lead,
+  daysOff: me.lead && !browserOnly(session),
+});
+
 /** The team's event, which `me` may change; 404 when it isn't the team's (so IDs can't be probed). */
 async function editableEvent(deps: AvailabilityDeps, team: Team, me: Member, id: string) {
   const e = await stored(deps.store.getTeamEvent(team.group.id, id));
@@ -342,8 +362,10 @@ export function presentTeamEvent(e: StoredTeamEvent, team: Team, me: Member): Te
     startDate: e.startDate,
     endDate: e.endDate,
     note: e.note,
+    portion: e.portion,
+    nobodyWorks: e.nobodyWorks,
     createdBy: { gitlabUserId: e.createdBy, name: author?.name ?? `User ${e.createdBy}` },
-    editable: me.lead || me.gitlabUserId === e.createdBy,
+    editable: me.lead || (me.gitlabUserId === e.createdBy && !e.nobodyWorks),
   };
 }
 
@@ -418,6 +440,7 @@ export function registerCalendarRoutes(
     const input = c.req.valid("json");
     try {
       const { team, me } = await availability.directory.team(session, group, { fresh: true });
+      if (input.nobodyWorks) assertDayOff(session, me);
       const created = await stored(
         availability.store.createTeamEvent(team.group.id, input, me.gitlabUserId),
       );
@@ -437,9 +460,10 @@ export function registerCalendarRoutes(
     const input = c.req.valid("json");
     try {
       const { team, me } = await availability.directory.team(session, group, { fresh: true });
-      await editableEvent(availability, team, me, id);
+      const was = await editableEvent(availability, team, me, id);
+      if (was.nobodyWorks || input.nobodyWorks) assertDayOff(session, me);
       const updated = await stored(
-        availability.store.updateTeamEvent(team.group.id, id, input, me),
+        availability.store.updateTeamEvent(team.group.id, id, input, actor(session, me)),
       );
       if (!updated) throw new EventError(404, "not_found", "That event doesn't exist");
       return c.json(presentTeamEvent(updated, team, me), 200);
@@ -457,9 +481,12 @@ export function registerCalendarRoutes(
     const { group } = c.req.valid("query");
     try {
       const { team, me } = await availability.directory.team(session, group, { fresh: true });
-      await editableEvent(availability, team, me, id);
+      const was = await editableEvent(availability, team, me, id);
+      if (was.nobodyWorks) assertDayOff(session, me);
       // Checked again in the delete itself, so a change in between can't slip past.
-      if (!(await stored(availability.store.deleteTeamEvent(team.group.id, id, me)))) {
+      if (
+        !(await stored(availability.store.deleteTeamEvent(team.group.id, id, actor(session, me))))
+      ) {
         throw new EventError(404, "not_found", "That event doesn't exist");
       }
       return c.body(null, 204);

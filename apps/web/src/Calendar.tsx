@@ -1156,6 +1156,7 @@ export function CalendarView({
         <TeamEventDialog
           group={group}
           event={eventDialog.event}
+          lead={avail?.me.lead ?? false}
           defaultDate={eventDialog.date}
           onClose={(changed, removed) => {
             const opened = eventDialog.event;

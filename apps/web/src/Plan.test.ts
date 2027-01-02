@@ -69,7 +69,7 @@ describe("planning texts", () => {
       "9.3 of 9 d committed (103%) · over capacity: move 0.3 d out",
     );
     expect(sprintText({ startDate: "2026-12-14", dueDate: "2027-01-08" }, 13)).toBe(
-      "Mon 14 Dec – Fri 8 Jan · 4 weeks · 13 working days after public holidays",
+      "Mon 14 Dec – Fri 8 Jan · 4 weeks · 13 working days after holidays",
     );
   });
 });

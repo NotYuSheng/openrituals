@@ -1,6 +1,12 @@
-import { MAX_TEAM_EVENT_DAYS, type TeamEvent, TeamEventSchema } from "@openrituals/shared";
+import {
+  MAX_TEAM_EVENT_DAYS,
+  type Portion,
+  type TeamEvent,
+  TeamEventSchema,
+} from "@openrituals/shared";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -11,8 +17,16 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { send } from "./api.js";
+import { settingsChanged } from "./nav.js";
+
+const PORTIONS: Record<Portion, string> = {
+  full: "All day",
+  am: "Morning",
+  pm: "Afternoon",
+};
 
 /** "Thu 10 Dec", or "Thu 10 – Fri 11 Dec". */
 export function eventDates(start: string, end: string): string {
@@ -34,9 +48,12 @@ export function TeamEventDialog({
   group,
   event,
   defaultDate,
+  lead,
   onClose,
 }: {
   group: string;
+  /** A lead can say nobody works during it (#601). */
+  lead: boolean;
   /** The event to change or read; none to add one. */
   event: TeamEvent | null;
   /** A new event's first day. */
@@ -50,6 +67,8 @@ export function TeamEventDialog({
   const [startDate, setStart] = useState(event?.startDate ?? defaultDate);
   const [endDate, setEnd] = useState(event?.endDate ?? defaultDate);
   const [note, setNote] = useState(event?.note ?? "");
+  const [portion, setPortion] = useState<Portion>(event?.portion ?? "full");
+  const [nobodyWorks, setNobodyWorks] = useState(event?.nobodyWorks ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const q = `group=${encodeURIComponent(group)}`;
@@ -59,6 +78,8 @@ export function TeamEventDialog({
     setError(null);
     try {
       await work();
+      // Everyone's days changed (#601): Today, Health and the rest read them again.
+      if (nobodyWorks || event?.nobodyWorks) settingsChanged();
       onClose(true, removed);
     } catch (err) {
       setError((err as Error).message);
@@ -67,7 +88,14 @@ export function TeamEventDialog({
   };
   const save = () =>
     run(async () => {
-      const body = { title, startDate, endDate, note: note.trim() || null };
+      const body = {
+        title,
+        startDate,
+        endDate,
+        note: note.trim() || null,
+        portion,
+        ...(lead && { nobodyWorks }),
+      };
       TeamEventSchema.parse(
         event
           ? await send("PUT", `/api/v1/calendar/events/${event.id}?${q}`, body)
@@ -90,18 +118,28 @@ export function TeamEventDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose(false)}>
       {/* Read-only has its own Close button, so no second one in the corner. */}
-      <DialogContent showCloseButton={!busy && !readOnly} className="sm:max-w-lg">
+      <DialogContent
+        showCloseButton={!busy && !readOnly}
+        className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
+      >
         {readOnly && event ? (
           <>
             <DialogHeader>
               <DialogTitle>{event.title}</DialogTitle>
               <DialogDescription>
-                {eventDates(event.startDate, event.endDate)} · added by {event.createdBy.name}
+                {eventDates(event.startDate, event.endDate)}
+                {event.portion !== "full" && `, ${PORTIONS[event.portion].toLowerCase()}`} · added
+                by {event.createdBy.name}
               </DialogDescription>
             </DialogHeader>
             {event.note && <p className="whitespace-pre-line">{event.note}</p>}
+            {event.nobodyWorks && (
+              <p>Nobody works during it: it counts as time off for everyone.</p>
+            )}
             <p className="text-sm text-muted-foreground">
-              Its author or a Maintainer or Owner can change it.
+              {event.nobodyWorks
+                ? "A Maintainer or Owner can change it."
+                : "Its author or a Maintainer or Owner can change it."}
             </p>
             <DialogFooter>
               <Button variant="outline" onClick={() => onClose(false)}>
@@ -169,6 +207,46 @@ export function TeamEventDialog({
                 </span>
               </div>
             </div>
+            <fieldset className="flex flex-col gap-1">
+              <legend id={`${id}-when`} className="text-sm font-medium">
+                {startDate === endDate ? "When" : "When, each day"}
+              </legend>
+              <RadioGroup
+                aria-labelledby={`${id}-when`}
+                value={portion}
+                onValueChange={(v) => setPortion(v as Portion)}
+                className="flex flex-wrap gap-x-6 gap-y-0"
+              >
+                {(["full", "am", "pm"] as const).map((x) => (
+                  <Label
+                    key={x}
+                    htmlFor={`${id}-${x}`}
+                    className="flex min-h-11 cursor-pointer items-center gap-2 font-normal"
+                  >
+                    <RadioGroupItem id={`${id}-${x}`} value={x} />
+                    {PORTIONS[x]}
+                  </Label>
+                ))}
+              </RadioGroup>
+            </fieldset>
+            {lead && (
+              <div className="flex flex-col">
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id={`${id}-off`}
+                    checked={nobodyWorks}
+                    aria-describedby={`${id}-off-hint`}
+                    onCheckedChange={(v) => setNobodyWorks(v === true)}
+                  />
+                  <Label htmlFor={`${id}-off`} className="min-h-11 flex-1 font-normal">
+                    Nobody works during this
+                  </Label>
+                </div>
+                <span id={`${id}-off-hint`} className="pl-6 text-xs text-muted-foreground">
+                  It comes off everyone's available days in this team, like a public holiday.
+                </span>
+              </div>
+            )}
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${id}-note`}>Note (optional)</Label>
               <Textarea

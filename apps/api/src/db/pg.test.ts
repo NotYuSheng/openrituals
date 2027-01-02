@@ -557,6 +557,48 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.getTeamEvent(5, e.id)).toBeNull();
   });
 
+  it("counts an event nobody works during as days off for its group (#601)", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const lead = { gitlabUserId: 9, lead: true, daysOff: true };
+    const agent = { gitlabUserId: 9, lead: true };
+    const author = { gitlabUserId: 3, lead: false };
+    const offsite = {
+      title: "Offsite",
+      startDate: "2027-03-01",
+      endDate: "2027-03-03",
+      note: null,
+    };
+    const e = await store.createTeamEvent(71, { ...offsite, portion: "am", nobodyWorks: true }, 3);
+    expect(e).toMatchObject({ portion: "am", nobodyWorks: true });
+    await store.createTeamEvent(71, { ...offsite, title: "Demo" }, 3);
+
+    const on = (from: string, to: string, id = 71) =>
+      store.holidays(["events-team"], { id, path: "events-team" }, from, to);
+    const row = (date: string) => ({
+      date,
+      name: "Offsite",
+      off: "am",
+      calendarId: `event:${e.id}`,
+    });
+    // A row for each of its days in the range, for this group only.
+    expect(await on("2027-03-02", "2027-03-31")).toEqual([row("2027-03-02"), row("2027-03-03")]);
+    expect(await on("2027-02-01", "2027-03-01")).toEqual([row("2027-03-01")]);
+    expect(await on("2027-03-02", "2027-03-31", 72)).toEqual([]);
+
+    // Left out, both stay; its author no longer changes it, in the write itself.
+    expect(
+      await store.updateTeamEvent(71, e.id, { ...offsite, title: "Away" }, lead),
+    ).toMatchObject({ title: "Away", portion: "am", nobodyWorks: true });
+    expect(await store.updateTeamEvent(71, e.id, offsite, author)).toBeNull();
+    expect(await store.deleteTeamEvent(71, e.id, author)).toBe(false);
+    // Nor does a lead's token, even if the event became one after it was read.
+    expect(await store.updateTeamEvent(71, e.id, offsite, agent)).toBeNull();
+    expect(await store.deleteTeamEvent(71, e.id, agent)).toBe(false);
+    await store.updateTeamEvent(71, e.id, { ...offsite, nobodyWorks: false }, lead);
+    expect(await on("2027-03-01", "2027-03-31")).toEqual([]);
+    expect(await store.deleteTeamEvent(71, e.id, author)).toBe(true);
+  });
+
   it("stores API tokens by hash, live until revoked or expired (#30)", async () => {
     const tokens = new PgTokenStore(sql);
     const now = new Date("2026-12-04T09:00:00Z");

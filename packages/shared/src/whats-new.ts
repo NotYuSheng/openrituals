@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2027-01-02-event-halves",
+    date: "2027-01-02",
+    title: "Team events for half a day, and ones nobody works during",
+    text: "A team event on the Calendar can be for the morning or the afternoon. Leads can tick that nobody works during it, such as an offsite: it then counts as time off for the whole team, and shows on the roadmap.",
+    area: "Calendar",
+  },
+  {
     id: "2027-01-02-half-day-holidays",
     date: "2027-01-02",
     title: "Public holidays on the roadmap, and half days for everyone",

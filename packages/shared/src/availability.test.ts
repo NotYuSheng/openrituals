@@ -135,11 +135,11 @@ describe("availability", () => {
     expect(dayAvailability("2026-11-17", [...halves], [], holidays).available).toBe(0);
   });
 
-  it("names a holiday by what its date comes to (#599)", () => {
+  it("names a holiday by the half it takes, whatever else is off that day (#601)", () => {
     const names = (list: Parameters<typeof holidaysNamed>[0]) =>
       holidaysNamed(list).map(holidayTitle);
     const eve = { date: "2026-12-24", name: "Eve" };
-    expect(names([{ ...eve, off: "pm" }])).toEqual(["Eve (working the morning only)"]);
+    expect(names([{ ...eve, off: "pm" }])).toEqual(["Eve (afternoon off)"]);
     expect(
       names([
         { ...eve, off: "all" },
@@ -151,7 +151,7 @@ describe("availability", () => {
         { ...eve, off: "am" },
         { ...eve, name: "Party", off: "pm" },
       ]),
-    ).toEqual(["Eve", "Party"]);
+    ).toEqual(["Eve (morning off)", "Party (afternoon off)"]);
   });
 
   it("takes holidays off everyone, without counting leave on a holiday twice", () => {

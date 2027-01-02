@@ -152,6 +152,33 @@ describe("buildCalendar", () => {
     ).toBe(true);
   });
 
+  it("shows an event nobody works during once, beside a holiday for the other half (#601)", () => {
+    const day = "2026-12-01";
+    const events = buildCalendar({
+      ...base,
+      teamEvents: [
+        {
+          id: "e1",
+          title: "Offsite",
+          startDate: day,
+          endDate: day,
+          portion: "pm",
+          nobodyWorks: true,
+        },
+      ],
+      holidays: [
+        { date: day, name: "Founders", off: "am", calendarId: "c" },
+        { date: day, name: "Offsite", off: "pm", calendarId: "event:e1" },
+      ],
+    });
+    const titles = events.filter((e) => e.start === day && /Founders|Offsite/.test(e.title));
+    // Each says the half it takes, so both stay true together.
+    expect(titles.map((e) => [e.kind, e.title]).sort()).toEqual([
+      ["event", "Offsite (afternoon, nobody works)"],
+      ["holiday", "Founders (morning off)"],
+    ]);
+  });
+
   it("checks a team event's title and dates", () => {
     const ok = { title: " Demo ", startDate: "2026-12-10", endDate: "2026-12-10" };
     expect(TeamEventInputSchema.parse(ok)).toEqual({ ...ok, title: "Demo", note: null });

@@ -216,7 +216,7 @@ describe("health page texts", () => {
     expect(dayWhat(day({ available: 0.5 }), timeOff, 2, LEGACY_TIME_OFF_TYPES)).toBe("Exam (half)");
     expect(dayWhat(day({}), timeOff, 3, LEGACY_TIME_OFF_TYPES)).toBe("Work");
     expect(dayWhat(day({ holiday: true, available: 0 }), timeOff, 3, LEGACY_TIME_OFF_TYPES)).toBe(
-      "Holiday",
+      "Off for everyone",
     );
   });
 });

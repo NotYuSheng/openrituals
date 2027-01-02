@@ -113,7 +113,7 @@ export function loadText(
   return `${head} · over the ${pct(limit)} line: move ${out} d out`;
 }
 
-/** "Mon 14 Dec – Fri 8 Jan · 4 weeks · 18 working days after public holidays". */
+/** "Mon 14 Dec – Fri 8 Jan · 4 weeks · 18 working days after holidays". */
 export function sprintText(
   m: Pick<Milestone, "startDate" | "dueDate">,
   workingDays: number | null,
@@ -134,7 +134,7 @@ export function sprintText(
     `${day(m.startDate)} – ${day(m.dueDate)}`,
     `${weeks} week${weeks === 1 ? "" : "s"}`,
   ];
-  if (workingDays !== null) parts.push(`${workingDays} working days after public holidays`);
+  if (workingDays !== null) parts.push(`${workingDays} working days after holidays`);
   return parts.join(" · ");
 }
 
