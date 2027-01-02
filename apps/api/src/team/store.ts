@@ -1778,6 +1778,8 @@ export class PgAvailabilityStore implements AvailabilityStore {
           and r.text ilike '%' || a.id::text || '%')
         or exists (select 1 from team_messages m where m.group_id = a.group_id
           and m.text ilike '%' || a.id::text || '%')
+        or exists (select 1 from sprint_sessions v where v.group_id = a.group_id
+          and (v.review->'presenting')::text ilike '%' || a.id::text || '%')
       ) as linked
       from attachments a where a.expired_at is null
         ${ids ? this.sql`and a.id = any(${ids as string[]}::uuid[])` : this.sql``}`;
@@ -3353,6 +3355,9 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
         .map(([, v]) => JSON.stringify(v.body)),
       ...this.#responses.filter((x) => x.groupId === groupId).map((x) => x.text),
       ...this.#teamMessages.filter((x) => x.groupId === groupId).map((x) => x.text),
+      ...[...this.#sessions.entries()]
+        .filter(([k]) => k.startsWith(`${groupId}\n`))
+        .map(([, v]) => JSON.stringify(v.review?.presenting ?? {})),
     ];
     return [...this.#attachments.values()]
       .filter((a) => !a.expiredAt && (!ids || ids.includes(a.id)))

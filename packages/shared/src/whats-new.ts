@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2027-01-02-notes-to-present",
+    date: "2027-01-02",
+    title: "Notes and files for your turn at the session",
+    text: "On Review, under Your tickets, write what you want to say and attach screenshots, slides or other files. They show at the top of your turn at Each person's work.",
+    area: "Review",
+  },
+  {
     id: "2027-01-02-status-checks",
     date: "2027-01-02",
     title: "Each ticket's status on the Roadmap, and what to fix",

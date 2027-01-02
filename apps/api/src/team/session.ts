@@ -18,6 +18,7 @@ import {
   isWaiting,
   type Milestone,
   moveTargets,
+  PresentNotesInputSchema,
   ProposeInputSchema,
   parseFullRef,
   placeOf,
@@ -53,6 +54,7 @@ import {
   withoutRetiredSteps,
   withSummary,
 } from "@openrituals/shared";
+import { tooManyFiles } from "../attachments.js";
 import type { AuthVariables } from "../auth/routes.js";
 import type { Session } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
@@ -170,6 +172,19 @@ const recommendRoute = createRoute({
     body: { required: true, content: { "application/json": { schema: RecommendInputSchema } } },
   },
   responses: { 200: json(SessionStateSchema, "The session, with the recommendation"), ...errors },
+});
+
+const presentRoute = createRoute({
+  method: "post",
+  path: "/api/v1/sessions/review/notes",
+  tags: ["rituals"],
+  summary:
+    "Your own notes to present on your turn at the Review, replacing what was there; empty removes them. Kept with the session for the team to read, nothing written to GitLab",
+  request: {
+    query,
+    body: { required: true, content: { "application/json": { schema: PresentNotesInputSchema } } },
+  },
+  responses: { 200: json(SessionStateSchema, "The session, with your notes"), ...errors },
 });
 
 const closeMilestoneRoute = createRoute({
@@ -1023,6 +1038,56 @@ export function registerSessionRoutes(
       // Read afresh: your pages move on at once; teammates' when their list next refreshes.
       await d.sprints.milestonesFresh(session, team.group.path).catch(() => undefined);
       return c.json({ closed: true as const }, 200);
+    } catch (err) {
+      const f = fail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(presentRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !ready()) return c.json(unauthenticated, 401);
+    const { group, milestone, timeZone } = c.req.valid("query");
+    const { text } = c.req.valid("json");
+    try {
+      const ctx = await asLead(session, group, milestone, false, "gitlab_change", false);
+      if (!ctx) return c.json(unauthenticated, 401);
+      const { d, team, me, m } = ctx;
+      const { attachments } = await settingsOf(d.availability, team);
+      if (tooManyFiles([text], attachments.maxPerItem)) {
+        throw new Refusal(
+          400,
+          "invalid_request",
+          `At most ${attachments.maxPerItem} files in your notes`,
+        );
+      }
+      const saved = await stored(d.availability.store.getSession(team.group.id, m.id));
+      const now = saved ? null : await load(d, session, team, me, m, false, timeZone);
+      await stored(
+        d.availability.store.saveSession(
+          team.group.id,
+          m.id,
+          {
+            ...(now && { agenda: now.agenda }),
+            reviewChange: {
+              present: {
+                userId: me.gitlabUserId,
+                value: text
+                  ? {
+                      username: me.username,
+                      name: me.name,
+                      avatarUrl: me.avatarUrl,
+                      text,
+                      at: clock().toISOString(),
+                    }
+                  : null,
+              },
+            },
+          },
+          me.gitlabUserId,
+        ),
+      );
+      return c.json(await load(d, session, team, me, m, false, timeZone), 200);
     } catch (err) {
       const f = fail(err);
       return c.json(f.body, f.status);

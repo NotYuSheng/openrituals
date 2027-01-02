@@ -1754,6 +1754,50 @@ describe.skipIf(!url)("Postgres", () => {
     expect(fifth).toMatchObject({ sendBack: [], decisions: { "my-team/core#2": "move" } });
   });
 
+  it("knows a file linked from someone's notes to present is in use", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const id = crypto.randomUUID();
+    await store.addAttachment({
+      id,
+      groupId: 931,
+      uploaderId: 2,
+      name: "demo.png",
+      contentType: "image/png",
+      size: 1,
+      objectKey: id,
+      createdAt: new Date().toISOString(),
+      expiresAt: null,
+    });
+    const linked = async () => (await store.liveAttachments([id]))[0]?.linked;
+    const say = (text: string | null) =>
+      store.saveSession(
+        931,
+        "m1",
+        {
+          reviewChange: {
+            present: {
+              userId: 2,
+              value: text
+                ? {
+                    username: "sam",
+                    name: "Sam",
+                    avatarUrl: null,
+                    text,
+                    at: "2026-11-27T09:00:00Z",
+                  }
+                : null,
+            },
+          },
+        },
+        2,
+      );
+    // A session with no notes yet doesn't count, nor fail.
+    await say(null);
+    expect(await linked()).toBe(false);
+    await say(`![demo](/api/v1/attachments/${id}/demo.png)`);
+    expect(await linked()).toBe(true);
+  });
+
   it("pins team messages: first pin kept, newest first, at most so many, gone with the message (#520)", async () => {
     const store = new PgAvailabilityStore(sql);
     const G = 924;

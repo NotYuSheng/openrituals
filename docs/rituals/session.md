@@ -105,13 +105,18 @@ Refine step there, after Close the sprint.
    took), and the labels that fit, picked only from the project's own labels in GitLab (#470);
    change either before proposing. A proposal's estimate and labels are set in GitLab when a
    lead creates it. The same help is on the New tickets step and on refinement's new issue.
+   Under **Your notes to present**, write what you want to say on your turn and attach files: a
+   screenshot, a PDF, slides. Only you can change yours; the team can read them. Notes are kept with
+   the session and aren't posted to GitLab or in the summary. Something the team needs to keep,
+   such as a decision or a design, belongs in the repository.
 2. **Refine next sprint** (before the session, on your own; #428). The next sprint's tickets,
    as described under part 3 below: fix what each is missing, estimate your own, confirm
    estimates others set on yours, and create the ones that don't exist yet. This used to be its
    own Refinement page; old links to it open this step.
 3. **Each person's work** (#456). The delivery numbers, then one person at a time, picked by
    their picture and name: everything of theirs together, so each person talks once. Their
-   done tickets first: **Show it** opens the criteria from its task list, to show against; note
+   notes and files to present come first, if they wrote any (someone with notes and no tickets gets
+   a turn too); images show as pictures, other files download. Then their done tickets: **Show it** opens the criteria from its task list, to show against; note
    any deviation from the requirements, flag what needs refining, and take feedback on it as a
    comment on the ticket. Then the partly done and not started ones, each with its blocker from
    standups and the developer's recommendation: a lead takes it with **Use it**, or all of them

@@ -9695,6 +9695,30 @@ describe("sprint session API", () => {
     expect(gl.state.milestonesClosed).toEqual(["1"]);
   });
 
+  it("keeps each person's own notes to present, for the team to read", async () => {
+    const { as } = await setup();
+    const N = S.replace("/sessions?", "/sessions/review/notes?");
+    const notes = async (who: Who) =>
+      Object.values(
+        (
+          (await (await as(who).get(S)).json()) as {
+            review: { presenting: Record<string, { username: string; text: string }> };
+          }
+        ).review.presenting,
+      ).map((n) => [n.username, n.text]);
+    expect(await notes("sam")).toEqual([]);
+    expect((await as("sam").send("POST", N, { text: " Show the parser " })).status).toBe(200);
+    expect((await as("alex").send("POST", N, { text: "Ask about dates" })).status).toBe(200);
+    // Each their own, and read by everyone.
+    expect((await notes("jordan")).sort()).toEqual([
+      ["alex", "Ask about dates"],
+      ["sam", "Show the parser"],
+    ]);
+    expect((await as("sam").send("POST", N, { text: "x".repeat(10_001) })).status).toBe(400);
+    await as("sam").send("POST", N, { text: "" });
+    expect(await notes("sam")).toEqual([["alex", "Ask about dates"]]);
+  });
+
   it("keeps each developer's recommendation for their open tickets (#417)", async () => {
     const { as } = await setup();
     const R = S.replace("/sessions?", "/sessions/review/recommend?");
@@ -11255,6 +11279,19 @@ describe("attachments (#506)", () => {
     const crowded = await imp([item("2026-11-16", links.join(" "))]);
     expect(crowded.status).toBe(400);
     expect((await crowded.json()).message).toContain("sam's update for 2026-11-16");
+  });
+
+  it("keeps files linked from someone's notes to present", async () => {
+    const objects = new MemoryObjectStore();
+    const { app, as, store } = await setup({ objects });
+    const file = await (await upload(app, "sam", "demo.png")).json();
+    const N =
+      "/api/v1/sessions/review/notes?group=my-team&milestone=gid%3A%2F%2Fgitlab%2FMilestone%2F1";
+    expect((await as("sam").send("POST", N, { text: `Demo ${file.markdown}` })).status).toBe(200);
+    const linked = async () => (await store.liveAttachments([file.id]))[0]?.linked;
+    expect(await linked()).toBe(true);
+    await as("sam").send("POST", N, { text: "Demo" });
+    expect(await linked()).toBe(false);
   });
 
   it("keeps files an item links, removes the rest, and expires old ones", async () => {
