@@ -2,6 +2,7 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   addDays,
   type DatedSprint,
+  holidayDates,
   type NextRituals,
   NextRitualsSchema,
   nextRefinement,
@@ -227,10 +228,9 @@ async function ritualPlan(
   const ahead = addDays(today, 120);
   const holidayTo =
     to && addDays(to, RITUAL_SPILL_DAYS) > ahead ? addDays(to, RITUAL_SPILL_DAYS) : ahead;
-  const holidays = new Set(
-    (await stored(availability.store.holidays(paths, own, holidayFrom, holidayTo))).map(
-      (h) => h.date,
-    ),
+  // A half day still has time for a session (#599).
+  const holidays = holidayDates(
+    await stored(availability.store.holidays(paths, own, holidayFrom, holidayTo)),
   );
   const workday = (d: string) => weekdayIndex(d) < 5 && !holidays.has(d);
   // The Calendar (from–to given) goes by every session the team has: one scheduled far from

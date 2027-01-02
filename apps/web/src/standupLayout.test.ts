@@ -42,7 +42,9 @@ describe("offReason", () => {
     expect(offReason(data(), 3, "2026-11-27")).toBe("not one of your working days");
     expect(
       offReason(
-        data({ holidays: [{ date: "2026-11-24", name: "Founders' Day", calendarId: "c" }] }),
+        data({
+          holidays: [{ date: "2026-11-24", name: "Founders' Day", off: "all", calendarId: "c" }],
+        }),
         3,
         "2026-11-24",
       ),

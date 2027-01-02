@@ -3,6 +3,7 @@ import {
   ActionAnswerChangeSchema,
   addDays,
   DEFAULT_PREP_ITEMS,
+  holidayDates,
   ownWorkingDaysBefore,
   PREP_LOOKBACK_DAYS,
   type Prep,
@@ -198,7 +199,7 @@ export function registerPrepRoutes(
         n,
         patterns.get(me.gitlabUserId) ?? [],
         timeOff,
-        new Set(holidays.map((h) => h.date)),
+        holidayDates(holidays),
         withDaysOff,
       );
     const from = daysBefore(prep.daysBefore, true);

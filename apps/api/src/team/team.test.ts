@@ -1220,8 +1220,61 @@ describe("holiday calendars", () => {
 
     const view = await (await as("sam").get(`/api/v1/availability?${RANGE}`)).json();
     expect(view.holidays).toEqual([
-      { date: "2026-11-18", name: "Founders' Day", calendarId: body.calendar.id },
+      { date: "2026-11-18", name: "Founders' Day", off: "all", calendarId: body.calendar.id },
     ]);
+  });
+
+  it("lets a lead add holidays by hand, whole or half (#599)", async () => {
+    const { as } = await setup();
+    const G = "group=my-team";
+    const put = (who: Who, date: string, body: object) =>
+      as(who).send("PUT", `/api/v1/availability/holidays/${date}?${G}`, body);
+    const calendars = async (who: Who = "sam") =>
+      (await (await as(who).get(`/api/v1/availability/holiday-calendars?${G}`)).json()).calendars;
+    expect((await put("sam", "2026-11-25", { name: "Eve", off: "pm" })).status).toBe(403);
+    expect((await put("jordan", "2026-11-25", { name: "Eve", off: "noon" })).status).toBe(400);
+    expect((await put("jordan", "25 Nov", { name: "Eve", off: "pm" })).status).toBe(400);
+    expect((await put("jordan", "2026-11-26", { name: "Big day", off: "all" })).status).toBe(204);
+    expect((await put("jordan", "2026-11-25", { name: "Eve", off: "am" })).status).toBe(204);
+    expect((await put("jordan", "2026-11-25", { name: "Eve", off: "pm" })).status).toBe(204); // changed
+    expect(await calendars()).toMatchObject([
+      {
+        source: "hand",
+        holidays: 2,
+        editable: false,
+        days: [
+          { date: "2026-11-25", name: "Eve", off: "pm" },
+          { date: "2026-11-26", name: "Big day", off: "all" },
+        ],
+      },
+    ]);
+    const [cal] = await calendars("jordan");
+    expect(cal.editable).toBe(true);
+    const refresh = await as("jordan").send(
+      "POST",
+      `/api/v1/availability/holiday-calendars/${cal.id}/refresh?${G}`,
+    );
+    expect(refresh.status).toBe(400);
+    const avail = await (
+      await as("sam").get(`/api/v1/availability?${G}&from=2026-11-25&to=2026-11-26`)
+    ).json();
+    expect(avail.holidays.map((h: { off: string }) => h.off)).toEqual(["pm", "all"]);
+    // On the Calendar, in words.
+    const events = (
+      await (await as("sam").get(`/api/v1/calendar?${G}&from=2026-11-25&to=2026-11-26`)).json()
+    ).events.filter((e: { kind: string }) => e.kind === "holiday");
+    expect(events.map((e: { title: string }) => e.title)).toEqual([
+      "Eve (working the morning only)",
+      "Big day",
+    ]);
+    // Removed one by one, the calendar goes with its last.
+    const remove = (who: Who, date: string) =>
+      as(who).send("DELETE", `/api/v1/availability/holidays/${date}?${G}`);
+    expect((await remove("sam", "2026-11-25")).status).toBe(403);
+    expect((await remove("jordan", "2026-11-25")).status).toBe(204);
+    expect((await calendars())[0].days).toHaveLength(1);
+    await remove("jordan", "2026-11-26");
+    expect(await calendars()).toEqual([]);
   });
 
   it("only lets leads import, refresh or remove calendars", async () => {
@@ -4382,6 +4435,13 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       });
       expect(res.status).toBe(403);
       expect((await res.json()).error).toBe("browser_only");
+      // Nor everyone's days off (#599).
+      const day = await app.request("/api/v1/availability/holidays/2026-12-24?group=my-team", {
+        method: "PUT",
+        headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+        body: JSON.stringify({ name: "Eve", off: "pm" }),
+      });
+      expect((await day.json()).error).toBe("browser_only");
     }
     // Nothing changed.
     const kept = (await (await as("jordan").get("/api/v1/team-settings?group=my-team")).json())

@@ -3,6 +3,7 @@ import {
   dayAvailability,
   eachDay,
   type HealthResponse,
+  holidayDates,
   patternsOf,
   type RagLevel,
   toDays,
@@ -34,6 +35,8 @@ export interface StripDay {
   /** 1, 0.5 or 0 days available. */
   available: number;
   holiday: boolean;
+  /** A half day for everyone (#599). */
+  halfHoliday?: boolean;
   /** Not a working day in their pattern. */
   usualOff: boolean;
 }
@@ -48,7 +51,7 @@ export function dayStrip(
   const person = data.people.find((p) => p.gitlabUserId === gitlabUserId);
   if (!person || from > to) return [];
   const timeOff = data.timeOff.filter((t) => t.gitlabUserId === gitlabUserId);
-  const holidays = new Set(data.holidays.map((h) => h.date));
+  const holidays = holidayDates(data.holidays);
   return eachDay(from, to).map((date) => {
     const d = dayAvailability(date, patternsOf(person), timeOff, holidays);
     return {
@@ -56,6 +59,7 @@ export function dayStrip(
       weekday: WEEKDAY[weekdayIndex(date)] as string,
       available: d.available,
       holiday: d.holiday,
+      halfHoliday: d.halfHoliday !== null,
       usualOff: d.usual === 0,
     };
   });

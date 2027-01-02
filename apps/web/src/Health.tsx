@@ -8,6 +8,8 @@ import {
   type HealthResponse,
   HealthResponseSchema,
   type HealthTicket,
+  type HolidayDates,
+  holidayDates,
   MAX_RANGE_DAYS,
   type Milestone,
   MilestonesResponseSchema,
@@ -95,11 +97,11 @@ const LEVEL: Record<RagLevel, { ink: string; box: string; mark: React.ReactNode 
 };
 
 /** Working days (Monday to Friday, less public holidays) from `from` to `to`, both included. */
-const weekdays = (from: string, to: string, holidays: ReadonlySet<string>) => {
+const weekdays = (from: string, to: string, holidays: HolidayDates) => {
   let n = 0;
   for (let d = from; d <= to; d = addDays(d, 1)) {
     const dow = new Date(`${d}T12:00:00Z`).getUTCDay();
-    if (dow !== 0 && dow !== 6 && !holidays.has(d)) n++;
+    if (dow !== 0 && dow !== 6 && !holidays.has(d)) n += holidays.half?.(d) ? 0.5 : 1;
   }
   return n;
 };
@@ -107,7 +109,7 @@ const weekdays = (from: string, to: string, holidays: ReadonlySet<string>) => {
 /** "As of Sun 29 Nov · 6 working days left · sprint ends Mon 7 Dec". */
 export function asOfText(
   h: Pick<HealthResponse, "today" | "range">,
-  holidays: ReadonlySet<string> = new Set(),
+  holidays: HolidayDates = new Set<string>(),
 ): string {
   const parts = [`As of ${longDay(h.today)}`];
   if (h.range && h.today <= h.range.to) {
@@ -164,7 +166,9 @@ export function dayWhat(
         .map((x) => timeOffType(types, x.kind).name),
     ),
   ];
+  if (kinds.length && d.halfHoliday) return `${kinds.join(" + ")} + Holiday (half)`;
   if (kinds.length) return d.available > 0 ? `${kinds.join(" + ")} (half)` : kinds.join(" + ");
+  if (d.halfHoliday && d.available > 0) return "Holiday (half)";
   return d.available === 1 ? "Work" : d.available > 0 ? "Half day" : "Off";
 }
 
@@ -340,11 +344,10 @@ export function HealthPage({
             <span className="text-ink-2">
               {asOfText(
                 h,
-                new Set(
-                  (availability?.key === `${group}\n${h.milestone.id}`
+                holidayDates(
+                  availability?.key === `${group}\n${h.milestone.id}`
                     ? (availability.data?.holidays ?? [])
-                    : []
-                  ).map((x) => x.date),
+                    : [],
                 ),
               )}
             </span>

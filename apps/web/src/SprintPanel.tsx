@@ -4,6 +4,7 @@ import {
   type CapacityResponse,
   DEFAULT_STATUS_LABELS,
   type DueDateMeans,
+  holidaysNamed,
   MAX_RANGE_DAYS,
   type Milestone,
   type MilestonesResponse,
@@ -32,6 +33,7 @@ import { PersonDaysDialog, StillToCome } from "./PersonDays.js";
 import { PlanView } from "./Plan.js";
 import { stillToCome } from "./personDaysLayout.js";
 import {
+  type ChartHoliday,
   CopyMermaid,
   FilterChips,
   GroupByControl,
@@ -743,6 +745,20 @@ function RoadmapPage({
   );
 }
 
+/** The public holidays on the chart (#599), by date; one in two calendars once. */
+export function chartHolidays(
+  layout: Pick<Layout, "days" | "lastDay">,
+  data: Pick<AvailabilityResponse, "holidays">,
+): ChartHoliday[] {
+  const first = layout.days[0]?.date;
+  const last = layout.lastDay;
+  if (!first || !last) return [];
+  return holidaysNamed(data.holidays)
+    .filter((h) => h.date >= first && h.date <= last)
+    .map((h) => ({ date: h.date, name: h.name, off: h.off }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
 /** Each person lane's time off as grid columns, from the availability in the chart's range. */
 export function laneTimeOff(
   layout: Pick<Layout, "days" | "colOf" | "unit" | "lastDay">,
@@ -928,6 +944,8 @@ function RoadmapSection({
     person && showLeave && availability
       ? new Map([...laneTimeOff(full, availability)].filter(([key]) => shownKeys.has(key)))
       : undefined;
+  // Everyone's days off: shown however the tickets are grouped, and with Time off hidden.
+  const holidays = availability ? chartHolidays(full, availability) : [];
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
@@ -986,6 +1004,7 @@ function RoadmapSection({
         layout={layout}
         hiddenClosed={hiddenClosed}
         offByLane={offByLane}
+        holidays={holidays}
         onPerson={setWho}
         only={only}
         capacityByLane={person && capacity ? laneCapacity(capacity) : undefined}
@@ -996,6 +1015,7 @@ function RoadmapSection({
         filter={view.filter}
         state={view.state}
         offByLane={offByLane}
+        holidays={holidays}
         onPerson={setWho}
         only={only}
         hiddenClosed={hiddenClosed}

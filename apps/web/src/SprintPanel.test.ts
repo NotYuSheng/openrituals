@@ -1,6 +1,6 @@
 import { LEGACY_TIME_OFF_TYPES } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
-import { syncedAgo } from "./SprintPanel.js";
+import { chartHolidays, syncedAgo } from "./SprintPanel.js";
 
 describe("syncedAgo", () => {
   const now = Date.parse("2026-12-01T09:00:00Z");
@@ -93,5 +93,32 @@ describe("roadmap lane extras", () => {
     const { sprintSpan } = await import("./SprintPanel.js");
     expect(sprintSpan("2026-11-11", "2026-12-07")).toBe("11 Nov – 7 Dec · 4 weeks");
     expect(sprintSpan(null, "2026-12-07")).toBeNull();
+  });
+});
+
+describe("chartHolidays (#599)", () => {
+  it("lists the chart's own, by date, one in two calendars once", () => {
+    const h = (date: string, name: string, off: "all" | "am" | "pm", calendarId = "c1") => ({
+      date,
+      name,
+      off,
+      calendarId,
+    });
+    expect(
+      chartHolidays(
+        { days: [{ date: "2026-12-21" }] as never, lastDay: "2026-12-31" },
+        {
+          holidays: [
+            h("2026-12-25", "Christmas Day", "all"),
+            h("2026-12-25", "Christmas Day", "all", "c2"),
+            h("2026-12-24", "Christmas Eve", "pm"),
+            h("2027-01-01", "New Year's Day", "all"),
+          ],
+        },
+      ),
+    ).toEqual([
+      { date: "2026-12-24", name: "Christmas Eve", off: "pm" },
+      { date: "2026-12-25", name: "Christmas Day", off: "all" },
+    ]);
   });
 });

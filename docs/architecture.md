@@ -128,7 +128,10 @@ size, time and redirects, and doesn't expand repeating events (`RRULE`): holiday
 each year's dates, and a partial expansion would give wrong days. Self-hosters with an
 internal calendar server can set `HOLIDAY_FETCH_ALLOW_PRIVATE=true`. Holiday calendars are managed on
 the Calendar page (#141), where people look for dates; Availability shows a one-line summary
-with a link, since holidays count as days off in capacity.
+with a link, since holidays count as days off in capacity. A lead can also add days by hand (#599:
+`PUT /api/v1/availability/holidays/{date}`), whole or half (`off`: `all`, `am` or `pm`), kept in a
+calendar of the group's own; a half day counts as half a day for everyone, a standup is still due, and
+where calendars differ on a date the whole day wins. The roadmap shades and names them all.
 
 ## Capacity
 

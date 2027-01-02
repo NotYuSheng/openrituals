@@ -8,6 +8,9 @@ import {
   eachDay,
   freeMark,
   HolidayImportSchema,
+  holidayDates,
+  holidaysNamed,
+  holidayTitle,
   LEGACY_TIME_OFF_TYPES,
   patternOn,
   patternSecond,
@@ -81,7 +84,7 @@ describe("availability", () => {
       off("2026-11-16", "2026-11-18"),
       off("2026-11-17", "2026-11-17"),
     ]);
-    expect(d).toEqual({ usual: 1, holiday: false, off: 1, available: 0 });
+    expect(d).toEqual({ usual: 1, holiday: false, halfHoliday: null, off: 1, available: 0 });
     // Morning plus afternoon is a whole day.
     expect(
       dayAvailability("2026-11-17", DEFAULT_PATTERN, [
@@ -99,9 +102,56 @@ describe("availability", () => {
     expect(dayAvailability("2026-11-21", [...pattern], [off("2026-11-21", "2026-11-21")])).toEqual({
       usual: 0,
       holiday: false,
+      halfHoliday: null,
       off: 1,
       available: 0,
     });
+  });
+
+  it("takes half a day off everyone on a half-day holiday (#599)", () => {
+    // 16 Nov: the afternoon off; 17 Nov: off whole in one calendar and half in another; 18 Nov:
+    // a half in each.
+    const holidays = holidayDates([
+      { date: "2026-11-16", off: "pm" },
+      { date: "2026-11-17", off: "am" },
+      { date: "2026-11-17", off: "all" },
+      { date: "2026-11-18", off: "am" },
+      { date: "2026-11-18", off: "pm" },
+      { date: "2026-11-19" },
+    ]);
+    const on = (date: string, leave: Parameters<typeof dayAvailability>[2] = []) =>
+      dayAvailability(date, DEFAULT_PATTERN, leave, holidays);
+    expect(on("2026-11-16")).toMatchObject({ holiday: false, halfHoliday: "pm", available: 0.5 });
+    expect(on("2026-11-17")).toMatchObject({ holiday: true, halfHoliday: null, available: 0 });
+    expect(on("2026-11-18").available).toBe(0);
+    expect(on("2026-11-19").available).toBe(0);
+    // Leave on the same half takes nothing more; on the other, the rest of the day.
+    expect(on("2026-11-16", [off("2026-11-16", "2026-11-16", "pm")]).available).toBe(0.5);
+    expect(on("2026-11-16", [off("2026-11-16", "2026-11-16", "am")]).available).toBe(0);
+    expect(availableDays(DEFAULT_PATTERN, [], "2026-11-16", "2026-11-20", holidays)).toBe(1.5);
+    // Someone who works half that day anyway keeps it; a whole holiday still takes it.
+    const halves = [0.5, 0.5, 1, 1, 1, 0, 0] as const;
+    expect(dayAvailability("2026-11-16", [...halves], [], holidays).available).toBe(0.5);
+    expect(dayAvailability("2026-11-17", [...halves], [], holidays).available).toBe(0);
+  });
+
+  it("names a holiday by what its date comes to (#599)", () => {
+    const names = (list: Parameters<typeof holidaysNamed>[0]) =>
+      holidaysNamed(list).map(holidayTitle);
+    const eve = { date: "2026-12-24", name: "Eve" };
+    expect(names([{ ...eve, off: "pm" }])).toEqual(["Eve (working the morning only)"]);
+    expect(
+      names([
+        { ...eve, off: "all" },
+        { ...eve, off: "pm" },
+      ]),
+    ).toEqual(["Eve"]);
+    expect(
+      names([
+        { ...eve, off: "am" },
+        { ...eve, name: "Party", off: "pm" },
+      ]),
+    ).toEqual(["Eve", "Party"]);
   });
 
   it("takes holidays off everyone, without counting leave on a holiday twice", () => {
@@ -109,6 +159,7 @@ describe("availability", () => {
     expect(dayAvailability("2026-11-18", DEFAULT_PATTERN, [], holidays)).toEqual({
       usual: 1,
       holiday: true,
+      halfHoliday: null,
       off: 1,
       available: 0,
     });

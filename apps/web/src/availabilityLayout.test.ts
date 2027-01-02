@@ -87,8 +87,8 @@ describe("buildGrid", () => {
     const g = buildGrid(
       data({
         holidays: [
-          { date: "2026-11-19", name: "Founders' Day", calendarId: "c1" },
-          { date: "2026-11-18", name: "Makers' Day", calendarId: "c1" },
+          { date: "2026-11-19", name: "Founders' Day", off: "all", calendarId: "c1" },
+          { date: "2026-11-18", name: "Makers' Day", off: "all", calendarId: "c1" },
         ],
       }),
       "2026-11-18",
@@ -101,6 +101,21 @@ describe("buildGrid", () => {
     expect(alex?.cells[2]?.code).toBe("H+");
     // Alex: 5 usual, Tue (exam + leave) off, Wed and Thu holidays → 2. Sam: 4.5 − 2 − Fri ½ → 2.
     expect(g.rows.map((r) => r.available)).toEqual([2, 2]);
+  });
+
+  it("says which half is worked on a half-day holiday (#599)", () => {
+    const d = data({
+      holidays: [{ date: "2026-11-19", name: "Eve", off: "pm", calendarId: "c1" }],
+    });
+    const alex = buildGrid(d, "2026-11-18").rows[0];
+    expect(alex?.cells[3]).toMatchObject({
+      code: "H½",
+      available: 0.5,
+      label: "Alex, Thursday 19 November: Public holiday (Eve (working the morning only))",
+    });
+    expect(whoIsOut(d, "2026-11-19").find((x) => x.person.name === "Alex")?.why).toBe(
+      "Public holiday: Eve (working the morning only)",
+    );
   });
 
   it("totals availability and who can edit each row", () => {

@@ -8,6 +8,9 @@ import {
   eachDay,
   type Holiday,
   type HolidayDates,
+  holidayDates,
+  holidaysNamed,
+  holidayTitle,
   MAX_RANGE_DAYS,
   type Patterns,
   type Portion,
@@ -108,9 +111,11 @@ function describeCell(
 /** Holiday names by date. */
 export function holidayNames(holidays: readonly Holiday[]): Map<string, string[]> {
   const out = new Map<string, string[]>();
-  for (const h of holidays) {
+  for (const h of holidaysNamed(holidays)) {
     const names = out.get(h.date) ?? [];
-    if (!names.includes(h.name)) names.push(h.name);
+    // A half day says which half is worked (#599).
+    const name = holidayTitle(h);
+    if (!names.includes(name)) names.push(name);
     out.set(h.date, names);
   }
   return out;
@@ -120,6 +125,7 @@ export function holidayNames(holidays: readonly Holiday[]): Map<string, string[]
 export function buildGrid(data: AvailabilityResponse, today: string): Grid {
   const dates = eachDay(data.from, data.to);
   const named = holidayNames(data.holidays);
+  const off = holidayDates(data.holidays);
   const days = dates.map((date) => {
     const wd = weekdayIndex(date);
     return {
@@ -138,7 +144,7 @@ export function buildGrid(data: AvailabilityResponse, today: string): Grid {
     const cells = dates.map((date) => {
       const entries = mine.filter((t) => t.startDate <= date && t.endDate >= date);
       const holidays = named.get(date) ?? [];
-      const d = dayAvailability(date, patternsOf(person), entries, named);
+      const d = dayAvailability(date, patternsOf(person), entries, off);
       available += d.available;
       usual += d.usual;
       const first = entries[0];
@@ -146,6 +152,8 @@ export function buildGrid(data: AvailabilityResponse, today: string): Grid {
       if (d.holiday) {
         // The holiday wins: time off on it takes nothing, but "+" says there's an entry too.
         code = HOLIDAY_CODE + (first ? "+" : "");
+      } else if (d.halfHoliday && d.usual > 0) {
+        code = `${HOLIDAY_CODE}½${first ? "+" : ""}`;
       } else if (first) {
         code =
           timeOffType(data.types, first.kind).mark +
@@ -249,23 +257,27 @@ export function whoIsOut(
   date: string,
 ): { person: TeamMember; why: string }[] {
   // Every holiday that day, and every time off entry: as the grid shows them.
-  const holidays = data.holidays.filter((h) => h.date === date).map((h) => h.name);
-  const holidaySet = new Set(holidays.length ? [date] : []);
+  const holidays = holidayNames(data.holidays).get(date) ?? [];
+  const holidaySet = holidayDates(data.holidays);
   return data.people.flatMap((p) => {
     const offs = data.timeOff.filter(
       (t) => t.gitlabUserId === p.gitlabUserId && t.startDate <= date && t.endDate >= date,
     );
     const d = dayAvailability(date, patternsOf(p), offs, holidaySet);
     if (d.usual === 0) return [{ person: p, why: "Doesn't work this day" }];
-    if (holidays.length) return [{ person: p, why: `Public holiday: ${holidays.join(", ")}` }];
+    const holiday = `Public holiday: ${holidays.join(", ")}`;
+    if (d.holiday) return [{ person: p, why: holiday }];
     if (offs.length && d.available < d.usual) {
       const kinds = [...new Set(offs.map((t) => timeOffType(data.types, t.kind).name))];
       // Which half, from all the day's entries together: both halves is the whole day.
       const am = offs.some((t) => t.portion !== "pm");
       const pm = offs.some((t) => t.portion !== "am");
       const half = am && pm ? "" : am ? " (morning)" : " (afternoon)";
-      return [{ person: p, why: `${kinds.join(" and ")}${half}` }];
+      return [
+        { person: p, why: `${kinds.join(" and ")}${half}${d.halfHoliday ? `; ${holiday}` : ""}` },
+      ];
     }
+    if (d.halfHoliday) return [{ person: p, why: holiday }];
     if (d.usual < 1) return [{ person: p, why: "Works half this day" }];
     return [];
   });

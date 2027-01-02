@@ -1,4 +1,12 @@
-import type { DueDateMeans, Person, Sprint, TimeOffType } from "@openrituals/shared";
+import {
+  type DueDateMeans,
+  type HolidayOff,
+  holidayDates,
+  holidayTitle,
+  type Person,
+  type Sprint,
+  type TimeOffType,
+} from "@openrituals/shared";
 import { Check, Copy, TriangleAlert } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -86,6 +94,56 @@ export interface LaneOff {
   dates: string;
   /** Its type, drawn in the type's look as on Availability (#150). */
   type: TimeOffType;
+}
+
+/** A public holiday on the chart (#599), and what's off. */
+export interface ChartHoliday {
+  date: string;
+  name: string;
+  off: HolidayOff;
+}
+
+const HOLIDAY_FILL = "bg-amber-soft";
+
+/** "Thu 24 Dec: Christmas Eve (working the morning only)", each named in words on any screen. */
+export function HolidayLine({
+  holidays,
+  shaded = false,
+  className,
+}: {
+  /** The chart shades them: the line is its key too. */
+  shaded?: boolean;
+  holidays: readonly ChartHoliday[];
+  className?: string;
+}) {
+  if (!holidays.length) return null;
+  return (
+    <p className={cn("flex flex-wrap items-center gap-x-3 gap-y-1", className)}>
+      <span className="flex items-center gap-1.5 font-semibold">
+        {shaded && (
+          <i
+            aria-hidden="true"
+            className={cn(
+              "inline-block h-4 w-4 rounded-[3px] border border-amber-line",
+              HOLIDAY_FILL,
+            )}
+          />
+        )}
+        Public holidays
+      </span>
+      {holidays.map((h) => (
+        <span key={`${h.date}:${h.name}`}>
+          {new Date(`${h.date}T00:00:00Z`).toLocaleDateString("en-GB", {
+            weekday: "short",
+            day: "numeric",
+            month: "short",
+            timeZone: "UTC",
+          })}
+          : {holidayTitle(h)}
+        </span>
+      ))}
+    </p>
+  );
 }
 
 /** A lane's capacity line ("10 d available · ~15 d estimated · 2 d logged"). */
@@ -184,6 +242,7 @@ export function Roadmap({
   layout,
   offByLane,
   capacityByLane,
+  holidays = [],
   onPerson,
   hiddenClosed = 0,
   only = null,
@@ -203,6 +262,8 @@ export function Roadmap({
   layout: RoadmapLayout;
   /** Time off per lane key (person lanes), drawn on the lane's header row. */
   offByLane?: ReadonlyMap<string, LaneOff[]> | undefined;
+  /** Public holidays on the chart (#599). */
+  holidays?: readonly ChartHoliday[];
   /** Capacity line per lane key (person lanes). */
   capacityByLane?: ReadonlyMap<string, LaneCapacity> | undefined;
   /** Closed tickets left off the chart by the toggle. */
@@ -210,6 +271,11 @@ export function Roadmap({
 }) {
   const r = layout;
   const n = r.days.length;
+  const halves = holidayDates(holidays);
+  const offOn = {
+    has: (d: string) => halves.has(d) || halves.half(d) !== null,
+    half: halves.half,
+  };
   // Week columns (#140) are labelled by their Monday; so are day columns too narrow on this
   // screen for every day's date (#587).
   const box = useRef<HTMLElement>(null);
@@ -268,7 +334,19 @@ export function Roadmap({
                 r.unit === "day" && r.todayCol === i + 1 && "border-l-2 border-primary",
                 r.unit === "day" && r.sprintEndCol === i + 1 && "border-r-2 border-foreground",
               )}
-            />
+            >
+              {/* A public holiday, over the half of the column that's off (#599). */}
+              {!weekly && offOn.has(d.date) && (
+                <div
+                  className={cn(
+                    "h-full",
+                    HOLIDAY_FILL,
+                    offOn.half(d.date) && "w-1/2",
+                    offOn.half(d.date) === "pm" && "ml-auto",
+                  )}
+                />
+              )}
+            </div>
           ))}
         </div>
         {/* Weeks: today and the sprint end fall inside a column, so their lines are drawn at
@@ -563,6 +641,7 @@ export function Roadmap({
         })}
 
         <div className="relative flex flex-wrap gap-4 bg-card px-4 py-3 text-xs text-ink-2">
+          <HolidayLine holidays={holidays} shaded={!weekly} className="basis-full" />
           {(["in_progress", "review", "not_started", "blocked", "waiting", "done"] as const).map(
             (s) => (
               <span key={s} className="flex items-center gap-1.5">
@@ -953,7 +1032,9 @@ export function RoadmapList({
   onPerson,
   hiddenClosed = 0,
   only = null,
+  holidays = [],
 }: {
+  holidays?: readonly ChartHoliday[];
   /** Whose roadmap it is, when it's one person's (#585). */
   only?: Person | null;
   onPerson?: (p: Person) => void;
@@ -970,6 +1051,7 @@ export function RoadmapList({
   const todayLeft = layout.todayCol !== null ? pct(layout.todayCol) : null;
   return (
     <section aria-label={`Roadmap for ${milestoneTitle}`} className="flex flex-col gap-2 sm:hidden">
+      <HolidayLine holidays={holidays} className="text-sm text-ink-2" />
       <EmptyNotes
         layout={layout}
         filter={filter}

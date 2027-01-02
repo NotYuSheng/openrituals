@@ -3,6 +3,7 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   DEFAULT_PATTERN,
   dayAvailability,
+  holidayDates,
   PushStatusSchema,
   PushSubscribeSchema,
   PushUnsubscribeSchema,
@@ -380,7 +381,7 @@ async function due(store: AvailabilityStore, sub: StoredPush, date: string, work
     date,
     patterns.get(uid) ?? DEFAULT_PATTERN,
     timeOff,
-    new Set(holidays.map((h) => h.date)),
+    holidayDates(holidays),
   );
   return day.available > 0;
 }

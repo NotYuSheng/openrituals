@@ -36,7 +36,7 @@ const availability: AvailabilityResponse = {
       updatedAt: "2026-11-01T00:00:00Z",
     },
   ],
-  holidays: [{ date: "2026-11-26", name: "Founders' Day", calendarId: "c" }],
+  holidays: [{ date: "2026-11-26", name: "Founders' Day", off: "all", calendarId: "c" }],
   types: LEGACY_TIME_OFF_TYPES,
 };
 

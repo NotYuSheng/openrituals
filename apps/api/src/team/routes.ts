@@ -10,6 +10,7 @@ import {
   HolidayCalendarsResponseSchema,
   HolidayImportResultSchema,
   HolidayImportSchema,
+  HolidayInputSchema,
   MAX_RANGE_DAYS,
   patternOn,
   TimeOffInputSchema,
@@ -20,7 +21,7 @@ import {
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import type { Session } from "../auth/sessions.js";
-import { gitlabFailure, json, unauthenticated } from "../http.js";
+import { browserOnly, gitlabFailure, json, unauthenticated } from "../http.js";
 import type { Secrets, SlackApi } from "./chat.js";
 import { type Member, NotAMemberError, type Team, type TeamDirectory } from "./directory.js";
 import { FetchIcsError, fetchIcs } from "./fetch-ics.js";
@@ -261,6 +262,33 @@ const refreshRoute = createRoute({
   responses: { 200: json(HolidayImportResultSchema, "Refreshed"), ...calendarErrors },
 });
 
+const setHolidayRoute = createRoute({
+  method: "put",
+  path: "/api/v1/availability/holidays/{date}",
+  tags: ["team"],
+  summary:
+    "Add a holiday for the whole group by hand: a whole day, or half of one (leads, from a browser)",
+  description: "One a date: adding again on the same date changes it. Imported ones are apart.",
+  request: {
+    params: z.object({ date: z.iso.date().meta({ example: "2026-12-24" }) }),
+    query: groupQuery,
+    body: { required: true, content: { "application/json": { schema: HolidayInputSchema } } },
+  },
+  responses: { 204: { description: "Saved" }, ...errors },
+});
+
+const removeHolidayRoute = createRoute({
+  method: "delete",
+  path: "/api/v1/availability/holidays/{date}",
+  tags: ["team"],
+  summary: "Remove the holiday added by hand on a date (leads, from a browser)",
+  request: {
+    params: z.object({ date: z.iso.date().meta({ example: "2026-12-24" }) }),
+    query: groupQuery,
+  },
+  responses: { 204: { description: "Removed" }, ...errors },
+});
+
 const deleteCalendarRoute = createRoute({
   method: "delete",
   path: "/api/v1/availability/holiday-calendars/{id}",
@@ -321,8 +349,13 @@ const ownGroup = (team: Team) => ({ id: team.group.id, path: team.group.path.toL
 const isOwnGroup = (team: Team, c: StoredCalendar) => c.groupId === team.group.id;
 
 /** What a person sees of a calendar: the address only if they may change it. */
-function present(c: StoredCalendar, editable: boolean): HolidayCalendar {
-  return { ...c, source: c.url ? "url" : "file", url: editable ? c.url : null, editable };
+function present(
+  { byHand, ...c }: StoredCalendar,
+  editable: boolean,
+  days: HolidayCalendar["days"] = [],
+): HolidayCalendar {
+  const source = byHand ? "hand" : c.url ? "url" : "file";
+  return { ...c, source, days, url: editable ? c.url : null, editable };
 }
 
 /** Calendars and holidays that apply to the team, after catching up with any rename. */
@@ -627,7 +660,17 @@ export function registerAvailabilityRoutes(
       const { paths, own } = await teamHolidays(deps, team);
       const calendars = await stored(deps.store.calendars(paths, own));
       return c.json(
-        { calendars: calendars.map((cal) => present(cal, me.lead && isOwnGroup(team, cal))) },
+        {
+          calendars: await Promise.all(
+            calendars.map(async (cal) =>
+              present(
+                cal,
+                me.lead && isOwnGroup(team, cal),
+                cal.byHand ? await stored(deps.store.calendarDays(cal.id)) : [],
+              ),
+            ),
+          ),
+        },
         200,
       );
     } catch (err) {
@@ -674,7 +717,13 @@ export function registerAvailabilityRoutes(
       assertLead(me, team);
       const existing = await findCalendar(deps, team, id);
       if (!existing.url) {
-        throw deny(400, "invalid_request", "That calendar was uploaded as a file; upload it again");
+        throw deny(
+          400,
+          "invalid_request",
+          existing.byHand
+            ? "Those holidays were added by hand; change them one by one"
+            : "That calendar was uploaded as a file; upload it again",
+        );
       }
       const parsed = await readCalendar(deps, { url: existing.url });
       const calendar = await stored(
@@ -685,6 +734,59 @@ export function registerAvailabilityRoutes(
       return c.json({ calendar: present(calendar, true), skipped: parsed.skipped }, 200);
     } catch (err) {
       const f = toFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(setHolidayRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !deps) return c.json(unauthenticated, 401);
+    // It changes everyone's days: a person's to do, as other team settings (#600 review).
+    const refused = browserOnly(session);
+    if (refused) return c.json(refused, 403);
+    const { date } = c.req.valid("param");
+    const { group } = c.req.valid("query");
+    const body = c.req.valid("json");
+    try {
+      const { team, me } = await deps.directory.team(session, group, { fresh: true });
+      assertLead(me, team);
+      await stored(
+        deps.store.setHoliday(
+          { groupId: team.group.id, groupPath: team.group.path.toLowerCase() },
+          date,
+          body,
+          me.gitlabUserId,
+        ),
+      );
+      return c.body(null, 204);
+    } catch (err) {
+      const f = plainFail(err);
+      return c.json(f.body, f.status);
+    }
+  });
+
+  app.openapi(removeHolidayRoute, async (c) => {
+    const session = c.get("session");
+    if (!session || !deps) return c.json(unauthenticated, 401);
+    // It changes everyone's days: a person's to do, as other team settings (#600 review).
+    const refused = browserOnly(session);
+    if (refused) return c.json(refused, 403);
+    const { date } = c.req.valid("param");
+    const { group } = c.req.valid("query");
+    try {
+      const { team, me } = await deps.directory.team(session, group, { fresh: true });
+      assertLead(me, team);
+      await stored(
+        deps.store.setHoliday(
+          { groupId: team.group.id, groupPath: team.group.path.toLowerCase() },
+          date,
+          null,
+          me.gitlabUserId,
+        ),
+      );
+      return c.body(null, 204);
+    } catch (err) {
+      const f = plainFail(err);
       return c.json(f.body, f.status);
     }
   });

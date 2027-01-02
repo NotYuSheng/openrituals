@@ -3,6 +3,7 @@ import {
   DEFAULT_PATTERN,
   dayAvailability,
   doesTheWork,
+  holidayDates,
   type MemberSettings,
   readTeamSettings,
   rolesOf,
@@ -68,7 +69,7 @@ async function lateToday(
     store.standups(roster.groupId, date, date),
   ]);
   const posted = new Set(standups.map((s) => s.gitlabUserId));
-  const holidaySet = new Set(holidays.map((h) => h.date));
+  const holidaySet = holidayDates(holidays);
   // Accounts the team now lists as not people (#93 review), even on a roster kept before.
   const notPeople = new Set(members.notPeople.map((u) => u.toLowerCase()));
   return roster.members.filter((m) => {
