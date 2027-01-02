@@ -96,7 +96,9 @@ describe("buildGrid", () => {
     expect(g.days[3]?.holiday).toBe("Founders' Day");
     const [alex, sam] = g.rows;
     expect(alex?.cells[3]).toMatchObject({ code: "H", available: 0, holidays: ["Founders' Day"] });
-    expect(sam?.cells[3]?.label).toBe("Sam, Thursday 19 November: Public holiday (Founders' Day)");
+    expect(sam?.cells[3]?.label).toBe(
+      "Sam, Thursday 19 November: Off for everyone (Founders' Day)",
+    );
     // Alex's leave on Wednesday falls on a holiday: "+" says there's an entry as well.
     expect(alex?.cells[2]?.code).toBe("H+");
     // Alex: 5 usual, Tue (exam + leave) off, Wed and Thu holidays → 2. Sam: 4.5 − 2 − Fri ½ → 2.
@@ -111,10 +113,10 @@ describe("buildGrid", () => {
     expect(alex?.cells[3]).toMatchObject({
       code: "H½",
       available: 0.5,
-      label: "Alex, Thursday 19 November: Public holiday (Eve (working the morning only))",
+      label: "Alex, Thursday 19 November: Off for everyone (Eve (working the morning only))",
     });
     expect(whoIsOut(d, "2026-11-19").find((x) => x.person.name === "Alex")?.why).toBe(
-      "Public holiday: Eve (working the morning only)",
+      "Off for everyone: Eve (working the morning only)",
     );
   });
 
@@ -258,7 +260,7 @@ describe("coming up", () => {
     expect(items.map((i) => `${i.when} ${i.what}`)).toEqual([
       "4 Dec Alex: Leave (morning)",
       "16–18 Dec Alex: Exam",
-      "25 Dec Public holiday: Christmas Day",
+      "25 Dec Off for everyone: Christmas Day",
     ]);
   });
 });
@@ -290,7 +292,7 @@ describe("whoIsOut (#264)", () => {
     // A public holiday.
     expect(
       say("2026-11-16", { holidays: [{ date: "2026-11-16", name: "Founders' Day" }] as never }),
-    ).toEqual(["Alex: Public holiday: Founders' Day", "Sam: Public holiday: Founders' Day"]);
+    ).toEqual(["Alex: Off for everyone: Founders' Day", "Sam: Off for everyone: Founders' Day"]);
     // Two holidays the same day: both named.
     expect(
       say("2026-11-16", {
@@ -299,7 +301,7 @@ describe("whoIsOut (#264)", () => {
           { date: "2026-11-16", name: "Harvest" },
         ] as never,
       })[0],
-    ).toBe("Alex: Public holiday: Founders' Day, Harvest");
+    ).toBe("Alex: Off for everyone: Founders' Day, Harvest");
     expect(usualOn([1, 1, 1, 1, 0.5, 0, 0], "2026-11-20")).toBe(0.5);
   });
 });

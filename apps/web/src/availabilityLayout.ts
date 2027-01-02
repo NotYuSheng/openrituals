@@ -103,7 +103,7 @@ function describeCell(
     (t) =>
       `${timeOffType(types, t.kind).name}, ${PORTION_LABEL[t.portion]}${t.reachable ? ", reachable" : ""}${t.note ? ` (${t.note})` : ""}`,
   );
-  if (holidays.length) parts.unshift(`Public holiday (${holidays.join(", ")})`);
+  if (holidays.length) parts.unshift(`Off for everyone (${holidays.join(", ")})`);
   const base = usual === 0 ? "not a working day" : usual === 0.5 ? "half working day" : "working";
   return `${person.name}, ${when}: ${parts.length ? parts.join("; ") : base}`;
 }
@@ -265,7 +265,7 @@ export function whoIsOut(
     );
     const d = dayAvailability(date, patternsOf(p), offs, holidaySet);
     if (d.usual === 0) return [{ person: p, why: "Doesn't work this day" }];
-    const holiday = `Public holiday: ${holidays.join(", ")}`;
+    const holiday = `Off for everyone: ${holidays.join(", ")}`;
     if (d.holiday) return [{ person: p, why: holiday }];
     if (offs.length && d.available < d.usual) {
       const kinds = [...new Set(offs.map((t) => timeOffType(data.types, t.kind).name))];

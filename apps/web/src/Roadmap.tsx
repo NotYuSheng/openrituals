@@ -129,7 +129,7 @@ export function HolidayLine({
             )}
           />
         )}
-        Public holidays
+        Off for everyone
       </span>
       {holidays.map((h) => (
         <span key={`${h.date}:${h.name}`}>

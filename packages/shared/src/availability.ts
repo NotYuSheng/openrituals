@@ -398,7 +398,9 @@ export const HolidaySchema = z
     date: isoDate,
     name: z.string(),
     off: holidayOff.default("all"),
-    calendarId: z.string(),
+    calendarId: z.string().meta({
+      description: "Its calendar; `event:` and an ID for a team event nobody works during (#601)",
+    }),
   })
   .meta({ id: "Holiday" });
 export type Holiday = z.infer<typeof HolidaySchema>;
@@ -443,6 +445,10 @@ export const HolidayInputSchema = z
   })
   .meta({ id: "HolidayInput" });
 export type HolidayInput = z.infer<typeof HolidayInputSchema>;
+
+/** A team event nobody works during counts as a holiday (#601), under this in `calendarId`. */
+export const EVENT_DAY_OFF = "event:";
+export const isEventDayOff = (h: { calendarId: string }) => h.calendarId.startsWith(EVENT_DAY_OFF);
 
 /** A holiday's name, saying which half is worked when it's a half day (#599). */
 export const holidayTitle = (h: { name: string; off?: HolidayOff }) =>

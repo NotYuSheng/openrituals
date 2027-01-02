@@ -48,7 +48,7 @@ describe("offReason", () => {
         3,
         "2026-11-24",
       ),
-    ).toBe("a public holiday (Founders' Day)");
+    ).toBe("a day off for everyone (Founders' Day)");
     const exam = {
       id: "t",
       gitlabUserId: 3,

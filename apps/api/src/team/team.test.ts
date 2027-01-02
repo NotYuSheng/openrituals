@@ -1840,6 +1840,58 @@ describe("calendar API", () => {
     expect((await as("sam").send("DELETE", path)).status).toBe(404);
   });
 
+  it("takes an event for half a day, and lets a lead say nobody works during it (#601)", async () => {
+    const { as, app } = await setup();
+    const base = "/api/v1/calendar/events?group=my-team";
+    const day = { startDate: "2026-11-18", endDate: "2026-11-18" };
+    const cal = "/api/v1/calendar?group=my-team&from=2026-11-16&to=2026-11-30";
+    const titles = async () =>
+      (await (await as("alex").get(cal)).json()).events
+        .filter((e: { title: string }) => /Offsite/.test(e.title))
+        .map((e: { kind: string; title: string }) => [e.kind, e.title]);
+    const holidays = async () =>
+      (
+        await (
+          await as("alex").get("/api/v1/availability?group=my-team&from=2026-11-16&to=2026-11-30")
+        ).json()
+      ).holidays.filter((h: { name: string }) => h.name === "Offsite");
+
+    // A member's event for an afternoon takes nobody's time.
+    const ev = await (
+      await as("sam").send("POST", base, { ...day, title: "Offsite", portion: "pm" })
+    ).json();
+    expect(ev).toMatchObject({ portion: "pm", nobodyWorks: false, editable: true });
+    expect(await titles()).toEqual([["event", "Offsite (afternoon)"]]);
+    expect(await holidays()).toEqual([]);
+
+    // Saying nobody works is a lead's, for a new event and one that's there.
+    const path = `/api/v1/calendar/events/${ev.id}?group=my-team`;
+    const off = { ...day, title: "Offsite", nobodyWorks: true };
+    expect((await as("sam").send("POST", base, off)).status).toBe(403);
+    expect((await as("sam").send("PUT", path, off)).status).toBe(403);
+    // The half is kept when it isn't sent.
+    const set = await as("jordan").send("PUT", path, off);
+    expect(await set.json()).toMatchObject({ portion: "pm", nobodyWorks: true });
+
+    // Half a day off for everyone, and once on the calendar, as the event.
+    expect(await holidays()).toEqual([
+      { date: "2026-11-18", name: "Offsite", off: "pm", calendarId: `event:${ev.id}` },
+    ]);
+    expect(await titles()).toEqual([["event", "Offsite (afternoon, nobody works)"]]);
+    const feed = await (
+      await as("alex").send("POST", "/api/v1/calendar/feeds?group=my-team", { kind: "team" })
+    ).json();
+    const ics = await (await app.request(new URL(feed.url).pathname)).text();
+    expect(ics.match(/SUMMARY:Offsite/g)).toHaveLength(1);
+
+    // Its author can't change or remove it now; a lead can.
+    expect((await (await as("sam").get(cal)).json()).teamEvents[0].editable).toBe(false);
+    expect((await as("sam").send("PUT", path, { ...day, title: "Offsite" })).status).toBe(403);
+    expect((await as("sam").send("DELETE", path)).status).toBe(403);
+    expect((await as("jordan").send("DELETE", path)).status).toBe(204);
+    expect(await holidays()).toEqual([]);
+  });
+
   it("stops a feed when its owner leaves the group", async () => {
     const { as, app, gl } = await setup();
     const feed = await (

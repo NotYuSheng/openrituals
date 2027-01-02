@@ -237,6 +237,12 @@ team by GitLab group ID (`/api/v1/calendar/events`), up to 31 days long. Any mem
 its author or a Maintainer or Owner changes or removes it. Everyone in the team sees them,
 also in a personal feed; their notes stay in the app.
 
+An event is for the whole of each day, the morning or the afternoon (#601). A lead, signed in
+to the website, can also say nobody works during it. `store.holidays` then gives each of its
+days as a holiday of that team (`calendarId` is `event:` and its ID), so everything that counts
+holidays counts it; the Calendar leaves those out and shows the event. Only leads change or
+remove such an event.
+
 Calendar apps subscribe to private `.ics` feeds (`POST /api/v1/calendar/feeds`: your own
 events, or the team's). The address carries a random token, shown once; only its hash is
 stored, and the owner can revoke it. Calendar apps send no cookie, so a feed reads GitLab as

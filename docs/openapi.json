@@ -1206,7 +1206,8 @@
             "description": "What's off: the whole day, the morning (am) or the afternoon (pm)"
           },
           "calendarId": {
-            "type": "string"
+            "type": "string",
+            "description": "Its calendar; `event:` and an ID for a team event nobody works during (#601)"
           }
         },
         "required": [
@@ -12817,6 +12818,13 @@
               "null"
             ]
           },
+          "portion": {
+            "$ref": "#/components/schemas/TimeOffPortion"
+          },
+          "nobodyWorks": {
+            "type": "boolean",
+            "default": false
+          },
           "createdBy": {
             "type": "object",
             "properties": {
@@ -12874,6 +12882,19 @@
             "maxLength": 500,
             "default": null,
             "description": "Shown in the app only; feeds leave it out"
+          },
+          "portion": {
+            "type": "string",
+            "enum": [
+              "full",
+              "am",
+              "pm"
+            ],
+            "description": "When on each of its days (#601): all day, the morning (am) or the afternoon (pm). Left out: all day for a new event, as it was for a change"
+          },
+          "nobodyWorks": {
+            "type": "boolean",
+            "description": "Nobody in the team works during it (#601): a day off for everyone, or half of one. Leads only, from a browser. Left out: no for a new event, as it was for a change"
           }
         },
         "required": [

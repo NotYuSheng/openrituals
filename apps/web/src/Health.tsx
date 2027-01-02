@@ -154,7 +154,7 @@ export function dayWhat(
   gitlabUserId: number,
   types: readonly TimeOffType[],
 ): string {
-  if (d.holiday) return "Holiday";
+  if (d.holiday) return "Off for everyone";
   if (d.usualOff) return "Not working";
   // Every kind on the day, e.g. a morning exam and an afternoon off: "Exam + Leave".
   const kinds = [
@@ -166,9 +166,9 @@ export function dayWhat(
         .map((x) => timeOffType(types, x.kind).name),
     ),
   ];
-  if (kinds.length && d.halfHoliday) return `${kinds.join(" + ")} + Holiday (half)`;
+  if (kinds.length && d.halfHoliday) return `${kinds.join(" + ")} + Off for everyone (half)`;
   if (kinds.length) return d.available > 0 ? `${kinds.join(" + ")} (half)` : kinds.join(" + ");
-  if (d.halfHoliday && d.available > 0) return "Holiday (half)";
+  if (d.halfHoliday && d.available > 0) return "Off for everyone (half)";
   return d.available === 1 ? "Work" : d.available > 0 ? "Half day" : "Off";
 }
 

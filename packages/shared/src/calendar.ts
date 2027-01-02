@@ -3,6 +3,7 @@ import {
   type Holiday,
   holidaysNamed,
   holidayTitle,
+  isEventDayOff,
   PortionSchema,
   type TeamMember,
   type TimeOff,
@@ -81,6 +82,17 @@ export const CalendarEventSchema = z
   .meta({ id: "CalendarEvent" });
 export type CalendarEvent = z.infer<typeof CalendarEventSchema>;
 
+/** "Offsite (afternoon, nobody works)": an event with when it is and what it means (#601). */
+export function teamEventTitle(
+  e: Pick<TeamEvent, "title"> & Partial<Pick<TeamEvent, "portion" | "nobodyWorks">>,
+): string {
+  const parts = [
+    e.portion === "am" ? "morning" : e.portion === "pm" ? "afternoon" : null,
+    e.nobodyWorks ? "nobody works" : null,
+  ].filter(Boolean);
+  return parts.length ? `${e.title} (${parts.join(", ")})` : e.title;
+}
+
 /** Longest a team event may run, in days. */
 export const MAX_TEAM_EVENT_DAYS = 31;
 
@@ -97,6 +109,14 @@ export const TeamEventInputSchema = z
       .nullable()
       .default(null)
       .meta({ description: "Shown in the app only; feeds leave it out" }),
+    portion: PortionSchema.optional().meta({
+      description:
+        "When on each of its days (#601): all day, the morning (am) or the afternoon (pm). Left out: all day for a new event, as it was for a change",
+    }),
+    nobodyWorks: z.boolean().optional().meta({
+      description:
+        "Nobody in the team works during it (#601): a day off for everyone, or half of one. Leads only, from a browser. Left out: no for a new event, as it was for a change",
+    }),
   })
   // Within years a calendar (and Postgres) can hold, so a stray "0000" is a 400, not a crash.
   .refine((e) => e.startDate >= "1900-01-01" && e.endDate <= "2999-12-31", {
@@ -121,6 +141,8 @@ export const TeamEventSchema = z
     startDate: z.iso.date(),
     endDate: z.iso.date(),
     note: z.string().nullable(),
+    portion: PortionSchema.default("full"),
+    nobodyWorks: z.boolean().default(false),
     createdBy: z
       .object({ gitlabUserId: z.number().int(), name: z.string() })
       .meta({ description: "Who added it; a former member shows by ID" }),
@@ -182,7 +204,8 @@ export interface CalendarInput {
   from: string;
   to: string;
   /** The team's own events (#111); everyone's, also in a personal feed. */
-  teamEvents?: readonly Pick<TeamEvent, "id" | "title" | "startDate" | "endDate">[];
+  teamEvents?: readonly (Pick<TeamEvent, "id" | "title" | "startDate" | "endDate"> &
+    Partial<Pick<TeamEvent, "portion" | "nobodyWorks">>)[];
   /** Only this person's tickets and time off (sprints, events and holidays still show). */
   username?: string | null;
   /**
@@ -311,7 +334,7 @@ export function buildCalendar(input: CalendarInput): CalendarEvent[] {
       start: e.startDate,
       end: e.endDate,
       // No note: feeds travel, as for time off.
-      title: e.title,
+      title: teamEventTitle(e),
       person: null,
       ref: null,
       url: null,
@@ -338,7 +361,8 @@ export function buildCalendar(input: CalendarInput): CalendarEvent[] {
   }
 
   const holidayDays = new Map<string, Set<string>>();
-  for (const h of holidaysNamed(input.holidays)) {
+  // An event nobody works during is there as the event.
+  for (const h of holidaysNamed(input.holidays.filter((x) => !isEventDayOff(x)))) {
     if (h.date < from || h.date > to) continue;
     const names = holidayDays.get(h.date) ?? new Set<string>();
     names.add(holidayTitle(h));

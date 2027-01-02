@@ -6,6 +6,8 @@ import {
   DEFAULT_TIME_OFF_TYPES,
   type Decision,
   EMPTY_REVIEW,
+  EVENT_DAY_OFF,
+  eachDay,
   type GoalOutcome,
   type Holiday,
   type HolidayCalendar,
@@ -15,6 +17,7 @@ import {
   type NotificationKind,
   type PlanItemInput,
   type PlanSort,
+  type Portion,
   patternOn,
   planTypeMerge,
   type RagLevel,
@@ -766,7 +769,8 @@ export interface AvailabilityStore {
   /**
    * Holidays from–to (inclusive) in calendars of these groups (lowercase paths). `own` is the
    * group being viewed: a calendar at its path owned by another group ID is left out (it
-   * belonged to a group that was renamed away, and this is a new group at the old path).
+   * belonged to a group that was renamed away, and this is a new group at the old path). With
+   * the group's own events nobody works during (#601).
    */
   holidays(groupPaths: string[], own: OwnGroup, from: string, to: string): Promise<Holiday[]>;
   calendars(groupPaths: string[], own: OwnGroup): Promise<StoredCalendar[]>;
@@ -1160,7 +1164,7 @@ const fromStandupRow = (r: StandupRow): Standup => ({
 /** A group by GitLab ID and lowercase full path. */
 export type OwnGroup = { id: number; path: string };
 
-/** Who is changing a team event: authors change their own, leads any. */
+/** Who is changing a team event: authors their own, leads any; only leads one nobody works during. */
 export interface EventActor {
   gitlabUserId: number;
   lead: boolean;
@@ -1173,6 +1177,9 @@ export interface StoredTeamEvent {
   startDate: string;
   endDate: string;
   note: string | null;
+  portion: Portion;
+  /** Nobody in the team works during it (#601). */
+  nobodyWorks: boolean;
   createdBy: number;
 }
 
@@ -1182,11 +1189,13 @@ interface TeamEventRow {
   start_date: string;
   end_date: string;
   note: string | null;
+  portion: Portion;
+  nobody_works: boolean;
   created_by: string;
 }
 
 const EVENT_COLUMNS = `id, title, start_date::text as start_date, end_date::text as end_date,
-  note, created_by`;
+  note, portion, nobody_works, created_by`;
 
 const fromEventRow = (r: TeamEventRow): StoredTeamEvent => ({
   id: r.id,
@@ -1194,6 +1203,8 @@ const fromEventRow = (r: TeamEventRow): StoredTeamEvent => ({
   startDate: r.start_date,
   endDate: r.end_date,
   note: r.note,
+  portion: r.portion,
+  nobodyWorks: r.nobody_works,
   createdBy: Number(r.created_by),
 });
 
@@ -2595,8 +2606,10 @@ export class PgAvailabilityStore implements AvailabilityStore {
 
   async createTeamEvent(groupId: number, e: TeamEventInput, by: number) {
     const [row] = await this.sql<TeamEventRow[]>`
-      insert into team_events (group_id, title, start_date, end_date, note, created_by)
-      values (${groupId}, ${e.title}, ${e.startDate}::date, ${e.endDate}::date, ${e.note}, ${by})
+      insert into team_events (group_id, title, start_date, end_date, note, portion,
+        nobody_works, created_by)
+      values (${groupId}, ${e.title}, ${e.startDate}::date, ${e.endDate}::date, ${e.note},
+        ${e.portion ?? "full"}, ${e.nobodyWorks ?? false}, ${by})
       returning ${this.sql.unsafe(EVENT_COLUMNS)}`;
     return fromEventRow(row as TeamEventRow);
   }
@@ -2605,9 +2618,12 @@ export class PgAvailabilityStore implements AvailabilityStore {
     if (!UUID.test(id)) return null;
     const [row] = await this.sql<TeamEventRow[]>`
       update team_events set title = ${e.title}, start_date = ${e.startDate}::date,
-        end_date = ${e.endDate}::date, note = ${e.note}, updated_at = now()
+        end_date = ${e.endDate}::date, note = ${e.note},
+        portion = coalesce(${e.portion ?? null}, portion),
+        nobody_works = coalesce(${e.nobodyWorks ?? null}::boolean, nobody_works),
+        updated_at = now()
       where group_id = ${groupId} and id = ${id}::uuid
-        and (${by.lead} or created_by = ${by.gitlabUserId})
+        and (${by.lead} or (created_by = ${by.gitlabUserId} and not nobody_works))
       returning ${this.sql.unsafe(EVENT_COLUMNS)}`;
     return row ? fromEventRow(row) : null;
   }
@@ -2616,7 +2632,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
     if (!UUID.test(id)) return false;
     const res = await this.sql`
       delete from team_events where group_id = ${groupId} and id = ${id}::uuid
-        and (${by.lead} or created_by = ${by.gitlabUserId})`;
+        and (${by.lead} or (created_by = ${by.gitlabUserId} and not nobody_works))`;
     return res.count > 0;
   }
 
@@ -2741,12 +2757,21 @@ export class PgAvailabilityStore implements AvailabilityStore {
     const rows = await this.sql<
       { date: string; name: string; off_part: HolidayOff; calendar_id: string }[]
     >`
-      select h.date::text as date, h.name, h.off_part, h.calendar_id from holidays h
+      select h.date::text as date, h.name, h.off_part, h.calendar_id::text as calendar_id
+      from holidays h
       join holiday_calendars c on c.id = h.calendar_id
       where c.group_path = any(${groupPaths}::text[])
         and not (c.group_path = ${own.path} and c.group_id <> ${own.id})
         and h.date between ${from}::date and ${to}::date
-      order by h.date, h.name`;
+      union all
+      -- The team's own events nobody works during (#601), a row a day.
+      select d::date::text, e.title, case e.portion when 'full' then 'all' else e.portion end,
+        ${EVENT_DAY_OFF}::text || e.id::text
+      from team_events e, generate_series(greatest(e.start_date, ${from}::date)::timestamp,
+        least(e.end_date, ${to}::date)::timestamp, interval '1 day') d
+      where e.group_id = ${own.id} and e.nobody_works
+        and e.start_date <= ${to}::date and e.end_date >= ${from}::date
+      order by 1, 2`;
     return rows.map((r) => ({
       date: r.date,
       name: r.name,
@@ -3977,6 +4002,19 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
           out.push({ ...h, off: h.off ?? "all", calendarId: c.id });
       }
     }
+    for (const e of await this.teamEvents(own.id, from, to)) {
+      if (!e.nobodyWorks) continue;
+      for (const date of eachDay(
+        e.startDate < from ? from : e.startDate,
+        e.endDate > to ? to : e.endDate,
+      ))
+        out.push({
+          date,
+          name: e.title,
+          off: e.portion === "full" ? "all" : e.portion,
+          calendarId: `${EVENT_DAY_OFF}${e.id}`,
+        });
+    }
     return out.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
   }
   async calendars(groupPaths: string[], own: OwnGroup) {
@@ -4095,7 +4133,14 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     return rest;
   }
   async createTeamEvent(groupId: number, e: TeamEventInput, by: number) {
-    const row = { ...e, id: crypto.randomUUID(), createdBy: by, groupId };
+    const row = {
+      ...e,
+      portion: e.portion ?? "full",
+      nobodyWorks: e.nobodyWorks ?? false,
+      id: crypto.randomUUID(),
+      createdBy: by,
+      groupId,
+    };
     this.#events.set(row.id, row);
     const { groupId: _g, ...rest } = row;
     return rest;
@@ -4103,15 +4148,21 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   async updateTeamEvent(groupId: number, id: string, e: TeamEventInput, by: EventActor) {
     const existing = this.#events.get(id);
     if (!existing || existing.groupId !== groupId) return null;
-    if (!by.lead && existing.createdBy !== by.gitlabUserId) return null;
-    const row = { ...existing, ...e };
+    if (!by.lead && (existing.createdBy !== by.gitlabUserId || existing.nobodyWorks)) return null;
+    const row = {
+      ...existing,
+      ...e,
+      portion: e.portion ?? existing.portion,
+      nobodyWorks: e.nobodyWorks ?? existing.nobodyWorks,
+    };
     this.#events.set(id, row);
     const { groupId: _g, ...rest } = row;
     return rest;
   }
   async deleteTeamEvent(groupId: number, id: string, by: EventActor) {
     const e = this.#events.get(id);
-    if (!e || e.groupId !== groupId || (!by.lead && e.createdBy !== by.gitlabUserId)) return false;
+    if (!e || e.groupId !== groupId) return false;
+    if (!by.lead && (e.createdBy !== by.gitlabUserId || e.nobodyWorks)) return false;
     return this.#events.delete(id);
   }
 
