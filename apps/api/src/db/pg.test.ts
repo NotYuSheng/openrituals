@@ -1465,6 +1465,48 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await store.answers(r.id)).toHaveLength(1);
     expect(await store.deleteAction(r.id, said.id)).toBe(true);
     expect(await store.answers(r.id)).toEqual([]);
+    // The card an action came from (#597), through two carryings-over; its writer only if shown.
+    const onCard = async (cardId: string) => {
+      let at = await store.open(8, { ...m1, title: "First" }, 4);
+      let action = (await store.addAction(
+        r.id,
+        { text: "Shorter standups", owner: null, cardId, dueDate: null },
+        4,
+      )) as { id: string };
+      const first = action.id;
+      for (const n of [1, 2]) {
+        at = await store.open(8, { ...m1, id: `gid://gitlab/Milestone/8${n}` }, 4);
+        action = (await store.carryAction(
+          at.id,
+          {
+            text: "Shorter standups",
+            owner: null,
+            dueDate: null,
+            issue: null,
+            carriedFrom: action.id,
+          },
+          4,
+        )) as { id: string };
+      }
+      const got = (await store.actionCards(at.id)).get(action.id);
+      await store.deleteAction(at.id, action.id);
+      await store.deleteAction(r.id, first);
+      return got;
+    };
+    const was = await store.get(r.id);
+    await store.update(r.id, { phase: "done" });
+    expect(await onCard(b.id)).toEqual({ column: "change", text: "Long standups", authorId: 2 });
+    expect(await onCard(a.id)).toMatchObject({ text: "Pairing", authorId: null });
+    await store.update(r.id, { hideAuthors: true });
+    expect(await onCard(b.id)).toMatchObject({ text: "Long standups", authorId: null });
+    await store.update(r.id, { hideAuthors: false });
+    // None while its retro still hides cards from others.
+    await store.update(r.id, { phase: "write", cardsWhileWriting: "hidden" });
+    expect(await onCard(b.id)).toBeUndefined();
+    await store.update(r.id, {
+      phase: was?.phase ?? "write",
+      cardsWhileWriting: was?.cardsWhileWriting ?? "hidden",
+    });
     // Opened without a choice, authors show (#279); a team that hides them opens hidden.
     expect(r.hideAuthors).toBe(false);
     expect((await store.update(r.id, { hideAuthors: true })).hideAuthors).toBe(true);

@@ -41,6 +41,7 @@ import type { SprintService } from "../sprints/service.js";
 import { loadSprintInput } from "./capacity.js";
 import type { Member, Team } from "./directory.js";
 import { agentRefusal } from "./drafts.js";
+import { cardOf } from "./last-actions.js";
 import { firstLine } from "./prep-checks.js";
 import type { RetroBus } from "./retro-bus.js";
 import type { ActionRow, RetroRow, RetroStore } from "./retro-store.js";
@@ -487,33 +488,34 @@ export function registerRetroRoutes(
         ? await (async () => {
             // One read of them each time; their issues' states and the (finished) retro's cards
             // are kept the minute.
-            const [now, answers] = await stored(
-              Promise.all([d.retros.actions(previous.id), d.retros.answers(previous.id)]),
+            const [now, answers, cards] = await stored(
+              Promise.all([
+                d.retros.actions(previous.id),
+                d.retros.answers(previous.id),
+                // Read each time (#598 review): authors hidden just now are hidden at once.
+                d.retros.actionCards(previous.id),
+              ]),
             );
-            const { withState, previousCards, before } = await remember(
-              `last:${r.id}`,
-              async () => ({
-                withState: await withIssueState(
-                  session,
-                  now.filter((a) => a.status === "approved"),
-                ),
-                previousCards: await stored(d.retros.cards(previous.id)),
-                // The retro before it, for what had been carried over already (#594).
-                before: await (async () => {
-                  const b = await stored(d.retros.previous(team.group.id, previous));
-                  if (!b) return null;
-                  const ids = (await stored(d.retros.actions(b.id))).map((a) => a.id);
-                  return { title: b.milestoneTitle, ids: new Set(ids) };
-                })(),
-              }),
-            );
+            const { withState, before } = await remember(`last:${r.id}`, async () => ({
+              withState: await withIssueState(
+                session,
+                now.filter((a) => a.status === "approved"),
+              ),
+              // The retro before it, for what had been carried over already (#594).
+              before: await (async () => {
+                const b = await stored(d.retros.previous(team.group.id, previous));
+                if (!b) return null;
+                const ids = (await stored(d.retros.actions(b.id))).map((a) => a.id);
+                return { title: b.milestoneTitle, ids: new Set(ids) };
+              })(),
+            }));
             return withState.map((a) => {
-              const card = a.cardId ? previousCards.find((x) => x.id === a.cardId) : undefined;
+              const card = cardOf(team, cards.get(a.id));
               return {
                 ...a,
                 review: now.find((x) => x.id === a.id)?.review ?? null,
                 decided: now.find((x) => x.id === a.id)?.decided ?? null,
-                from: card ? { column: card.column, title: firstLine(card.text) } : null,
+                from: card ? { ...card, title: firstLine(card.text) } : null,
                 carriedOverFrom:
                   before && a.carriedFrom && before.ids.has(a.carriedFrom) ? before.title : null,
                 // By name in every retro (#594): what someone says of an action isn't a card.

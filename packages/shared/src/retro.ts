@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ACTION_ANSWERS } from "./prep.js";
+import { ACTION_ANSWERS, ActionCardSchema } from "./prep.js";
 import type { SprintItem } from "./sprints.js";
 import { hasBlockers } from "./standup.js";
 
@@ -167,10 +167,19 @@ export const RetroActionSchema = z
         "Among lastActions: what people said about it beforehand (#594), by name in every retro, its owner's first",
     }),
     from: z
-      .object({ column: RetroColumnSchema, title: z.string() })
+      .object({
+        title: z.string(),
+        ...ActionCardSchema.shape,
+        // Without them in a copy kept for offline from before (#598 review).
+        text: ActionCardSchema.shape.text.default(""),
+        author: ActionCardSchema.shape.author.default(null),
+      })
       .nullable()
       .default(null)
-      .meta({ description: "For last retro's actions: the card it came from (#368)" }),
+      .meta({
+        description:
+          "For last retro's actions: the card it came from (#368), through any carrying over (#597)",
+      }),
   })
   .meta({ id: "RetroAction" });
 export type RetroAction = z.infer<typeof RetroActionSchema>;

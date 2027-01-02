@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2027-01-02-last-action-cards",
+    date: "2027-01-02",
+    title: "See the card behind each of the last retro's actions",
+    text: "In Get ready and at the retro, each action from the last retro shows the whole card it was agreed on, even when it was carried over, with who created it and who it's assigned to.",
+    area: "Get ready, Retro",
+  },
+  {
     id: "2027-01-02-audit-retro-cards",
     date: "2027-01-02",
     title: "Anonymous retro cards stay anonymous in the audit log",

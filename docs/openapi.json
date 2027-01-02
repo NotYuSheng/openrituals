@@ -7721,6 +7721,41 @@
             "type": "boolean",
             "description": "You own it"
           },
+          "card": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "column": {
+                "type": "string",
+                "enum": [
+                  "keep",
+                  "change",
+                  "try"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "description": "The whole card, as written (Markdown)"
+              },
+              "author": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Who wrote it; null when it was written anonymously",
+                "example": "Sam"
+              }
+            },
+            "default": null,
+            "required": [
+              "column",
+              "text",
+              "author"
+            ],
+            "description": "The card it was agreed on (#597): for one carried over, the card it first came from"
+          },
           "issue": {
             "type": [
               "object",
@@ -9386,19 +9421,38 @@
               "null"
             ],
             "properties": {
-              "column": {
-                "$ref": "#/components/schemas/RetroColumn"
-              },
               "title": {
                 "type": "string"
+              },
+              "column": {
+                "type": "string",
+                "enum": [
+                  "keep",
+                  "change",
+                  "try"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "default": "",
+                "description": "The whole card, as written (Markdown)"
+              },
+              "author": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "description": "Who wrote it; null when it was written anonymously",
+                "example": "Sam"
               }
             },
             "default": null,
             "required": [
-              "column",
-              "title"
+              "title",
+              "column"
             ],
-            "description": "For last retro's actions: the card it came from (#368)"
+            "description": "For last retro's actions: the card it came from (#368), through any carrying over (#597)"
           }
         },
         "required": [

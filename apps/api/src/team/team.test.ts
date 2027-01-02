@@ -4006,6 +4006,12 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         ).json()
       ).retro.id as string;
     const [older, last] = [await open(0), await open(1)];
+    const open2 = async () =>
+      (
+        await (
+          await as("jordan").send("POST", `/api/v1/retros?${G}`, { milestone: milestones[0]?.id })
+        ).json()
+      ).retro.id as string;
     // Not "no actions" while that retro is still to be finished.
     const check = async () =>
       (await (await as("sam").get(`/api/v1/prep?${G}&today=2026-11-25`)).json()).items.find(
@@ -4015,9 +4021,21 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       state: "info",
       summary: "Sprint 1's retro isn't finished yet: its actions show here once it is",
     });
+    const words = "**The board was out of date**\n- Two cards sat in Review for a week";
+    await as("sam").send("POST", `/api/v1/retros/${older}/cards?${G}`, {
+      column: "change",
+      text: words,
+    });
+    const card = (await retroStore.cards(older))[0];
+    await retroStore.update(older, { phase: "done" });
     const old = await retroStore.addAction(
       older,
-      { text: "Look at the board weekly", owner: null, cardId: null, dueDate: null },
+      {
+        text: "Look at the board weekly",
+        owner: null,
+        cardId: card?.id as string,
+        dueDate: null,
+      },
       4,
     );
     const copy = await retroStore.carryAction(
@@ -4028,8 +4046,30 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     await retroStore.claimAction(last, copy?.id as string);
     await retroStore.approveAction(last, copy?.id as string, null);
     expect((await check()).actions).toMatchObject([
-      { text: "Look at the board weekly", carriedOverFrom: "Sprint 0" },
+      {
+        text: "Look at the board weekly",
+        carriedOverFrom: "Sprint 0",
+        // The whole card it first came from (#597), and its writer only where it shows one.
+        card: { column: "change", text: words, author: card?.named ? "Sam" : null },
+      },
     ]);
+    await retroStore.update(older, { hideAuthors: true });
+    expect((await check()).actions[0].card).toMatchObject({ text: words, author: null });
+    const now = await open2();
+    const state = await (await as("jordan").get(`/api/v1/retros/${now}?${G}`)).json();
+    expect(state.lastActions[0].from).toEqual({
+      title: "The board was out of date",
+      column: "change",
+      text: words,
+      author: null,
+    });
+    // Shown again or hidden, at once: nothing of it is kept between reads.
+    await retroStore.update(older, { hideAuthors: false });
+    const again = await (await as("jordan").get(`/api/v1/retros/${now}?${G}`)).json();
+    expect(again.lastActions[0].from.author).toBe(card?.named ? "Sam" : null);
+    // Nor a card its own retro still hides from others.
+    await retroStore.update(older, { phase: "write", cardsWhileWriting: "hidden" });
+    expect((await check()).actions[0].card).toBeNull();
   });
 
   it("tells a lead to open the retro early when the team writes first (#374)", async () => {
@@ -8397,7 +8437,7 @@ describe("retro API", () => {
         text: "Pair on reviews",
         owner: "alex",
         review: null,
-        from: { column: "change", title: "Reviews waited" },
+        from: expect.objectContaining({ column: "change", title: "Reviews waited" }),
       }),
       expect.objectContaining({ text: "Time-box standups", owner: null, from: null }),
       expect.objectContaining({ text: "Write the runbook", owner: "mallory" }),

@@ -2011,7 +2011,11 @@ function CheckRow({
         disabled={disabled}
         onCheckedChange={(v) => onChange(v === true)}
       />
-      <Label htmlFor={id} className="min-h-11 font-normal text-ink-2">
+      {/* Its words are read whether or not its box can be ticked (#597): not dimmed with it. */}
+      <Label
+        htmlFor={id}
+        className="min-h-11 leading-snug font-normal text-ink-2 peer-disabled:opacity-100"
+      >
         {children}
       </Label>
     </div>
