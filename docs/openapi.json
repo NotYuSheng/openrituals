@@ -10589,7 +10589,7 @@
               "null"
             ],
             "default": null,
-            "description": "Exactly which message it answers, which may itself be an answer; null when it answers none, or that one was deleted"
+            "description": "Exactly which message it answers, which may itself be an answer; null when it answers none. Kept when that one is deleted: then no message has this ID"
           },
           "reactions": {
             "type": "array",

@@ -46,6 +46,8 @@ export interface ImportedMessage {
   milestone: string | null;
   text: string;
   replyTo: string | null;
+  /** Exactly which it answers, within the thread (#623); without, `replyTo`. */
+  quotes?: string | null;
   createdAt: string;
   reactions: { author: number; emoji: string; createdAt: string }[];
   /** Pinned for the team (#520); left unpinned once the team has its most. */
@@ -2081,8 +2083,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
       values (coalesce(${m.id ?? null}::uuid, gen_random_uuid()), ${groupId}, ${m.milestone},
         ${m.author}, ${m.text},
         (select id from team_messages where id = ${m.replyTo}::uuid and group_id = ${groupId}),
-        (select id from team_messages
-          where id = ${m.quotes ?? m.replyTo}::uuid and group_id = ${groupId}),
+        ${m.quotes ?? m.replyTo}::uuid,
         coalesce(${m.createdAt ?? null}::timestamptz, now()))
       on conflict (id) do nothing
       returning id`;
@@ -2413,7 +2414,7 @@ export class PgAvailabilityStore implements AvailabilityStore {
           insert into team_messages (id, group_id, milestone_id, author_id, text, reply_to, quote_id, created_at)
           values (${m.id}::uuid, ${groupId}, ${m.milestone}, ${m.author}, ${m.text},
             (select id from team_messages where id = ${m.replyTo}::uuid and group_id = ${groupId}),
-            (select id from team_messages where id = ${m.replyTo}::uuid and group_id = ${groupId}),
+            ${m.quotes ?? m.replyTo}::uuid,
             ${m.createdAt}::timestamptz)
           on conflict (id) do nothing returning 1`;
         out.messages.push(rows.length > 0);
@@ -3534,7 +3535,8 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       milestone: m.milestone,
       text: m.text,
       replyTo: there(m.replyTo),
-      quotes: there(m.quotes ?? m.replyTo),
+      // As given: in an import, what it quotes may come after it.
+      quotes: m.quotes ?? m.replyTo,
       // In UTC, as Postgres keeps it, so dates and order agree.
       createdAt: new Date(m.createdAt ?? Date.now()).toISOString(),
       editedAt: null,
@@ -3555,7 +3557,6 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     this.#teamMessages.splice(i, 1);
     for (const m of this.#teamMessages) {
       if (m.replyTo === id) m.replyTo = null;
-      if (m.quotes === id) m.quotes = null;
     }
     for (let j = this.#teamReactions.length - 1; j >= 0; j--) {
       if (this.#teamReactions[j]?.messageId === id) this.#teamReactions.splice(j, 1);

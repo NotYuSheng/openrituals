@@ -1509,6 +1509,7 @@ export function registerStandupRoutes(
           text: m.text,
           // Kept only when what it answers is (or will be) there.
           replyTo: rootId && (haveMessage.has(rootId) || planned.has(rootId)) ? rootId : null,
+          quotes: m.replyTo ? messageId(m.replyTo) : null,
           createdAt: m.createdAt,
           reactions,
           // Pinned by someone in the team, or left unpinned (#521 review).
@@ -1520,6 +1521,10 @@ export function registerStandupRoutes(
           })(),
         });
         planned.add(id);
+      }
+      // Exactly what each answers, if it's there (#624 review); else the first of its thread.
+      for (const m of messages) {
+        if (!m.replyTo || !m.quotes || !haveMessage.has(m.quotes)) m.quotes = m.replyTo;
       }
       // All or nothing: a failure partway leaves nothing half done.
       const written = body.dryRun

@@ -3356,10 +3356,23 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     ]);
     // By thread, as before.
     expect(await read({ limit: "1" })).toMatchObject({ texts: ["Second"], quotedTexts: [] });
-    // What was quoted is deleted: still in the thread, quoting nothing.
+    // What was quoted is deleted: its answer still says it answered one that's gone.
     await as("sam").send("DELETE", `${path}/${answer.id}?group=my-team`);
-    const left = (await read({ by: "message" })).messages.at(-1);
-    expect(left).toMatchObject({ replyTo: first.id, quotes: null });
+    const left = await read({ by: "message" });
+    expect(left.messages.at(-1)).toMatchObject({ replyTo: first.id, quotes: answer.id });
+    expect(left.quotedTexts).toEqual([]);
+    const late = await as("sam").send("POST", `${path}?group=my-team`, {
+      text: "Too late",
+      replyTo: answer.id,
+    });
+    expect(late.status).toBe(404);
+    expect((await late.json()).message).toContain("has been deleted");
+    // So too for the first of a thread (#624 review).
+    await as("jordan").send("DELETE", `${path}/${first.id}?group=my-team`);
+    expect((await read({ by: "message" })).messages.at(-1)).toMatchObject({
+      replyTo: null,
+      quotes: answer.id,
+    });
   });
 
   it("keeps a team conversation: messages, answers, mentions, reactions (#323)", async () => {
@@ -3508,6 +3521,12 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     );
     const topId = thread.find((m) => m.text === "Top")?.id;
     expect(thread.filter((m) => m.text !== "Top").every((m) => m.replyTo === topId)).toBe(true);
+    // Each quotes exactly what it answers (#624 review).
+    const exact = Object.fromEntries(
+      (await store.teamMessages(5, {})).map((m) => [m.text, { id: m.id, quotes: m.quotes }]),
+    );
+    expect(exact["First answer"]?.quotes).toBe(topId);
+    expect(exact["Answer to an answer"]?.quotes).toBe(exact["First answer"]?.id);
     const offset = (await store.teamMessages(5, {})).find((m) => m.text === "Answer to an answer");
     expect(offset?.createdAt).toBe("2026-11-30T19:00:00.000Z");
     // An answer is in its message's sprint, whatever sprint is sent.

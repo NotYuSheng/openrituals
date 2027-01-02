@@ -340,7 +340,12 @@ export function registerConversationRoutes(
       const parent = input.replyTo
         ? await stored(availability.store.teamMessage(team.group.id, input.replyTo))
         : null;
-      if (input.replyTo && !parent) return c.json(NOT_FOUND, 404);
+      if (input.replyTo && !parent) {
+        return c.json(
+          { ...NOT_FOUND, message: "The message you're answering has been deleted" },
+          404,
+        );
+      }
       const root = parent?.replyTo
         ? ((await stored(availability.store.teamMessage(team.group.id, parent.replyTo))) ?? parent)
         : parent;

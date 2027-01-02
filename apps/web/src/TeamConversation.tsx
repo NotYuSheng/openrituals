@@ -167,7 +167,10 @@ export function TeamConversationPanel({
   const id = useId();
   const [data, setData] = useState<TeamConversation | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const unsentKey = `${group}:${me}`;
+  // The sprint shown: this one, or the linked message's.
+  const [shown, setShown] = useState<string | null>(milestone);
+  // An earlier sprint's answer is kept apart (#624 review), never left in the box for everyone.
+  const unsentKey = `${group}:${me}${shown === current ? "" : `:${shown}`}`;
   const unsentNow = () => unsent.get(unsentKey) ?? "";
   const draft = useSyncExternalStore(onUnsent, unsentNow, unsentNow);
   // Written to the shared copy at once, not in a state updater: an upload finishing after the
@@ -187,7 +190,11 @@ export function TeamConversationPanel({
   );
   const form = useRef<HTMLFormElement>(null);
   const writeNow = () =>
-    requestAnimationFrame(() => form.current?.querySelector("textarea")?.focus());
+    requestAnimationFrame(() => {
+      // An earlier sprint's box goes with its reply: the keyboard stays in the messages.
+      const to = form.current?.querySelector("textarea") ?? box.current;
+      to?.focus({ preventScroll: true });
+    });
   // Files on a new message (#506).
   const attachNew = useAttach({
     group,
@@ -203,8 +210,6 @@ export function TeamConversationPanel({
   const [status, setStatus] = useState("");
   // From a notification's link (?message=): shown and marked, in whichever sprint it's in.
   const [target, setTarget] = useState(linkedMessage);
-  // The sprint shown: this one, or the linked message's.
-  const [shown, setShown] = useState<string | null>(milestone);
   const replying = useMemo(() => {
     const r = replyKept ? (JSON.parse(replyKept) as Replying) : null;
     return r?.sprint === shown ? r : null;
@@ -419,6 +424,8 @@ export function TeamConversationPanel({
       return true;
     } catch (err) {
       setStatus((err as Error).message);
+      // What it answers may have been deleted: shown as it is now.
+      if (replyTo) load();
       return false;
     } finally {
       setBusy(false);
@@ -664,10 +671,15 @@ export function TeamConversationPanel({
             e.preventDefault();
             // Not while a file is still uploading (#515 review): its link isn't in yet.
             if (attachNew.busy) return;
-            if (draft.trim() && (await post(draft.trim(), replying?.id ?? null))) {
-              setDraft("");
-              setReplying(null);
-            }
+            const sent = draft;
+            const answered = replyKept;
+            const within = e.currentTarget;
+            if (!sent.trim() || !(await post(sent.trim(), replying?.id ?? null))) return;
+            // Only what was sent (#624 review): another reply may have been started meanwhile.
+            if (unsentNow() === sent) setDraft("");
+            if (replyNow() === answered) setReplying(null);
+            const at = document.activeElement;
+            if (!at || at === document.body || within.contains(at)) writeNow();
           }}
         >
           {replying && (
@@ -1049,7 +1061,7 @@ function Message({
           {/* With a mouse, the two used most, on hover or focus; touch has them in the menu. */}
           <span className="hidden opacity-0 group-focus-within/m:opacity-100 group-hover/m:opacity-100 has-[[data-state=open]]:opacity-100 sm:[@media(hover:hover)]:flex">
             {groups.length === 0 && reactionRow(true)}
-            <IconAction icon={Reply} label={`Reply to ${what}`} hint="Reply" onClick={reply} />
+            <IconAction icon={Reply} label={`Reply to ${what}`} hint="Reply" onClick={onReply} />
           </span>
           <Popover open={menu} onOpenChange={setMenu}>
             <PopoverTrigger asChild>

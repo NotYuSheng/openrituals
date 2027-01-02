@@ -1275,7 +1275,7 @@ export const TeamMessageSchema = z
     }),
     quotes: z.string().nullable().default(null).meta({
       description:
-        "Exactly which message it answers, which may itself be an answer; null when it answers none, or that one was deleted",
+        "Exactly which message it answers, which may itself be an answer; null when it answers none. Kept when that one is deleted: then no message has this ID",
     }),
     reactions: z
       .array(z.object({ emoji: z.string(), authors: z.array(z.number().int()) }))
