@@ -1493,11 +1493,20 @@ describe.skipIf(!url)("Postgres", () => {
       await store.deleteAction(r.id, first);
       return got;
     };
+    const was = await store.get(r.id);
+    await store.update(r.id, { phase: "done" });
     expect(await onCard(b.id)).toEqual({ column: "change", text: "Long standups", authorId: 2 });
     expect(await onCard(a.id)).toMatchObject({ text: "Pairing", authorId: null });
     await store.update(r.id, { hideAuthors: true });
     expect(await onCard(b.id)).toMatchObject({ text: "Long standups", authorId: null });
     await store.update(r.id, { hideAuthors: false });
+    // None while its retro still hides cards from others.
+    await store.update(r.id, { phase: "write", cardsWhileWriting: "hidden" });
+    expect(await onCard(b.id)).toBeUndefined();
+    await store.update(r.id, {
+      phase: was?.phase ?? "write",
+      cardsWhileWriting: was?.cardsWhileWriting ?? "hidden",
+    });
     // Opened without a choice, authors show (#279); a team that hides them opens hidden.
     expect(r.hideAuthors).toBe(false);
     expect((await store.update(r.id, { hideAuthors: true })).hideAuthors).toBe(true);

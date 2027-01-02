@@ -4027,6 +4027,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       text: words,
     });
     const card = (await retroStore.cards(older))[0];
+    await retroStore.update(older, { phase: "done" });
     const old = await retroStore.addAction(
       older,
       {
@@ -4062,6 +4063,13 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       text: words,
       author: null,
     });
+    // Shown again or hidden, at once: nothing of it is kept between reads.
+    await retroStore.update(older, { hideAuthors: false });
+    const again = await (await as("jordan").get(`/api/v1/retros/${now}?${G}`)).json();
+    expect(again.lastActions[0].from.author).toBe(card?.named ? "Sam" : null);
+    // Nor a card its own retro still hides from others.
+    await retroStore.update(older, { phase: "write", cardsWhileWriting: "hidden" });
+    expect((await check()).actions[0].card).toBeNull();
   });
 
   it("tells a lead to open the retro early when the team writes first (#374)", async () => {

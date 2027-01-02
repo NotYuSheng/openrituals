@@ -167,7 +167,13 @@ export const RetroActionSchema = z
         "Among lastActions: what people said about it beforehand (#594), by name in every retro, its owner's first",
     }),
     from: z
-      .object({ title: z.string(), ...ActionCardSchema.shape })
+      .object({
+        title: z.string(),
+        ...ActionCardSchema.shape,
+        // Without them in a copy kept for offline from before (#598 review).
+        text: ActionCardSchema.shape.text.default(""),
+        author: ActionCardSchema.shape.author.default(null),
+      })
       .nullable()
       .default(null)
       .meta({

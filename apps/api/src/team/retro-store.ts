@@ -193,7 +193,8 @@ export interface RetroStore {
   deleteAction(retroId: string, actionId: string): Promise<boolean>;
   /**
    * The card each of a retro's actions was agreed on (#597), by action ID; one carried over
-   * leads back to the card it first came from. The author only where the card shows one.
+   * leads back to the card it first came from. The author only where the card shows one, and
+   * no card while its retro still hides cards from others.
    */
   actionCards(retroId: string): Promise<Map<string, ActionCardRow>>;
   /** What people said about a retro's actions (#594), first answered first. */
@@ -558,7 +559,8 @@ export class PgRetroStore implements RetroStore {
         case when c.named and not r.hide_authors then c.author_id end as author_id
       from back b
         join retro_cards c on c.id = b.card_id
-        join retros r on r.id = c.retro_id`;
+        join retros r on r.id = c.retro_id
+      where not (r.phase in ('last_actions', 'write') and r.cards_while_writing = 'hidden')`;
     return new Map(
       rows.map((r) => [
         r.id,
@@ -885,8 +887,12 @@ export class MemoryRetroStore implements RetroStore {
       for (let i = 0; from && !from.cardId && i < MOST_CARRIED; i++)
         from = from.carriedFrom ? this.#actions.get(from.carriedFrom) : undefined;
       const card = from?.cardId ? this.#cards.get(from.cardId) : undefined;
-      if (!card) continue;
-      const shown = card.named && !this.#retros.get(card.retroId)?.hideAuthors;
+      const retro = card && this.#retros.get(card.retroId);
+      const hidden =
+        (retro?.phase === "last_actions" || retro?.phase === "write") &&
+        retro.cardsWhileWriting === "hidden";
+      if (!card || hidden) continue;
+      const shown = card.named && !retro?.hideAuthors;
       out.set(a.id, {
         column: card.column,
         text: card.text,

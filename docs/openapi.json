@@ -7748,6 +7748,7 @@
                 "example": "Sam"
               }
             },
+            "default": null,
             "required": [
               "column",
               "text",
@@ -7818,7 +7819,6 @@
           "text",
           "owner",
           "mine",
-          "card",
           "issue",
           "carriedOverFrom",
           "answer",
@@ -9434,6 +9434,7 @@
               },
               "text": {
                 "type": "string",
+                "default": "",
                 "description": "The whole card, as written (Markdown)"
               },
               "author": {
@@ -9441,6 +9442,7 @@
                   "string",
                   "null"
                 ],
+                "default": null,
                 "description": "Who wrote it; null when it was written anonymously",
                 "example": "Sam"
               }
@@ -9448,9 +9450,7 @@
             "default": null,
             "required": [
               "title",
-              "column",
-              "text",
-              "author"
+              "column"
             ],
             "description": "For last retro's actions: the card it came from (#368), through any carrying over (#597)"
           }

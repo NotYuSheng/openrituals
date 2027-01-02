@@ -488,15 +488,19 @@ export function registerRetroRoutes(
         ? await (async () => {
             // One read of them each time; their issues' states and the (finished) retro's cards
             // are kept the minute.
-            const [now, answers] = await stored(
-              Promise.all([d.retros.actions(previous.id), d.retros.answers(previous.id)]),
+            const [now, answers, cards] = await stored(
+              Promise.all([
+                d.retros.actions(previous.id),
+                d.retros.answers(previous.id),
+                // Read each time (#598 review): authors hidden just now are hidden at once.
+                d.retros.actionCards(previous.id),
+              ]),
             );
-            const { withState, cards, before } = await remember(`last:${r.id}`, async () => ({
+            const { withState, before } = await remember(`last:${r.id}`, async () => ({
               withState: await withIssueState(
                 session,
                 now.filter((a) => a.status === "approved"),
               ),
-              cards: await stored(d.retros.actionCards(previous.id)),
               // The retro before it, for what had been carried over already (#594).
               before: await (async () => {
                 const b = await stored(d.retros.previous(team.group.id, previous));

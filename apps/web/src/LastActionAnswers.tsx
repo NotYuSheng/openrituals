@@ -153,23 +153,25 @@ function Row({
           you={a.mine}
           ctx={ctx}
         />
-        <p className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
-          {a.carriedOverFrom && <span>Carried over from {a.carriedOverFrom}</span>}
-          {a.issue && (
-            <span>
-              <a
-                href={a.issue.url}
-                target="_blank"
-                rel="noreferrer noopener"
-                className="inline-flex min-h-11 items-center"
-              >
-                {a.issue.ref}
-                <span className="sr-only"> (opens GitLab in a new tab)</span>
-              </a>
-              {a.issue.state && ` ${a.issue.state === "open" ? "still open" : "closed"}`}
-            </span>
-          )}
-        </p>
+        {(a.issue || a.carriedOverFrom) && (
+          <p className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
+            {a.carriedOverFrom && <span>Carried over from {a.carriedOverFrom}</span>}
+            {a.issue && (
+              <span>
+                <a
+                  href={a.issue.url}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="inline-flex min-h-11 items-center"
+                >
+                  {a.issue.ref}
+                  <span className="sr-only"> (opens GitLab in a new tab)</span>
+                </a>
+                {a.issue.state && ` ${a.issue.state === "open" ? "still open" : "closed"}`}
+              </span>
+            )}
+          </p>
+        )}
       </div>
       <div
         role="group"
@@ -244,7 +246,10 @@ export function ActionAndCard({
   assignedTo,
   you,
   ctx,
+  heading = false,
 }: {
+  /** Its title is a heading, to go from one action to the next by. */
+  heading?: boolean;
   id?: string;
   text: string;
   card: ActionCard | null;
@@ -268,7 +273,10 @@ export function ActionAndCard({
             <span className="sr-only"> card</span>
           </p>
           {title && (
-            <div className="text-[15px] font-bold leading-snug">
+            <div
+              className="text-[15px] font-bold leading-snug"
+              {...(heading && { role: "heading", "aria-level": 5 })}
+            >
               <Markdown text={title} ctx={ctx} />
             </div>
           )}
@@ -283,7 +291,12 @@ export function ActionAndCard({
       )}
       <p id={id} className={cn(card ? "border-l-2 border-primary pl-2.5" : "text-[15px]")}>
         {card && <span className="font-semibold">Action agreed: </span>}
-        <span className={cn(!card && "font-bold")}>{text}</span>
+        <span
+          className={cn(!card && "font-bold")}
+          {...(heading && !title && { role: "heading", "aria-level": 5 })}
+        >
+          {text}
+        </span>
       </p>
       <dl className="flex flex-wrap gap-x-4 gap-y-0.5">
         {card && <Labelled label="Created by">{card.author ?? "Anonymous"}</Labelled>}

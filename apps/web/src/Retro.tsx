@@ -844,6 +844,7 @@ function LastAction({
         card={a.from}
         assignedTo={a.owner && who}
         you={false}
+        heading
         ctx={useCardContext()}
       />
       {(a.dueDate || a.issue || a.carriedOverFrom) && (

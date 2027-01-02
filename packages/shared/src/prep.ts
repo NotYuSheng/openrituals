@@ -266,7 +266,7 @@ export const LastActionSchema = z
       .nullable()
       .meta({ description: "Whose it is; null for the whole team's" }),
     mine: z.boolean().meta({ description: "You own it" }),
-    card: ActionCardSchema.nullable().meta({
+    card: ActionCardSchema.nullable().default(null).meta({
       description:
         "The card it was agreed on (#597): for one carried over, the card it first came from",
     }),
