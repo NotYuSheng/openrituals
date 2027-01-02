@@ -423,6 +423,7 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
               data={d}
               today={today}
               shownDay={shownDay}
+              period={sprint ? `in ${sprint.title}` : "in these weeks"}
               onCell={(_row, cell) => openPage("calendar", group, { day: cell.date })}
             />
             <Legend types={d.types} />
@@ -474,16 +475,26 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
   );
 }
 
+// Each person's name and working days stay in view across the days (#606); narrower on a phone,
+// so a few days still show beside them.
+const STICKY_NAME =
+  "sticky left-0 z-10 w-28 min-w-28 max-w-28 sm:w-48 sm:min-w-48 sm:max-w-48 bg-card";
+const STICKY_DAYS =
+  "sticky left-28 z-10 w-24 min-w-24 max-w-24 border-r border-r-border bg-card sm:left-48 sm:w-32 sm:min-w-32 sm:max-w-32";
+
 function AvailabilityGrid({
   data,
   today,
   shownDay = today,
+  period,
   onCell,
 }: {
   data: AvailabilityResponse;
   today: string;
   /** Whose pattern each row sums up: the sprint shown's (#421). */
   shownDay?: string;
+  /** What the days shown are, after "Working days": "in Sprint 3". */
+  period: string;
   onCell: (row: Row, cell: Cell) => void;
 }) {
   const grid = buildGrid(data, today);
@@ -498,7 +509,10 @@ function AvailabilityGrid({
   return (
     <section
       aria-label="Availability grid"
-      className="relative overflow-x-auto rounded-xl border border-border bg-card"
+      // A day reached with the keyboard comes out from under the fixed columns: the browser's own
+      // scroll on focus takes one hidden there as in view.
+      onFocus={(e) => e.target.scrollIntoView({ block: "nearest", inline: "nearest" })}
+      className="relative scroll-pl-52 overflow-x-auto rounded-xl border border-border bg-card sm:scroll-pl-80"
     >
       <table className="w-full min-w-[1150px] border-separate border-spacing-y-0">
         <caption className="sr-only">
@@ -509,9 +523,21 @@ function AvailabilityGrid({
           <tr>
             <th
               scope="col"
-              className="w-44 px-3.5 py-2.5 text-left align-bottom text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+              className={cn(
+                STICKY_NAME,
+                "px-3.5 py-2.5 text-left align-bottom text-xs font-semibold tracking-wide text-muted-foreground uppercase",
+              )}
             >
               Person
+            </th>
+            <th
+              scope="col"
+              className={cn(
+                STICKY_DAYS,
+                "px-2 py-2.5 text-left align-bottom text-xs leading-tight font-semibold text-ink-2",
+              )}
+            >
+              Working days {period}
             </th>
             {cols.map(({ d, i }) => (
               <th
@@ -534,24 +560,20 @@ function AvailabilityGrid({
                 {d.holiday && <span className="sr-only">, off for everyone: {d.holiday}</span>}
               </th>
             ))}
-            <th
-              scope="col"
-              className="w-24 px-3.5 py-2.5 text-right align-bottom text-xs font-semibold tracking-wide text-muted-foreground uppercase"
-            >
-              Days
-            </th>
           </tr>
         </thead>
         <tbody>
           {grid.rows.map((row) => (
             <tr key={row.person.gitlabUserId}>
-              <th scope="row" className="border-t border-line-soft px-3.5 py-2.5 text-left">
+              <th
+                scope="row"
+                className={cn(STICKY_NAME, "border-t border-line-soft px-3.5 py-2.5 text-left")}
+              >
                 <span className="flex items-center gap-2 font-bold">
-                  <Avatar name={row.person.name} url={row.person.avatarUrl} size={28} />
+                  <span className="hidden sm:block">
+                    <Avatar name={row.person.name} url={row.person.avatarUrl} size={28} />
+                  </span>
                   {row.person.name}
-                  {row.person.lead && (
-                    <span className="ml-1 font-normal text-muted-foreground">(lead)</span>
-                  )}
                 </span>
                 <span className="block text-xs font-normal text-muted-foreground">
                   {patternSummary(patternNow(row.person, shownDay).days)}
@@ -573,6 +595,16 @@ function AvailabilityGrid({
                   }
                 </span>
               </th>
+              <td className={cn(STICKY_DAYS, "border-t border-line-soft px-2 py-2.5")}>
+                <strong className="block text-lg leading-tight">
+                  {row.available} {row.available === 1 ? "day" : "days"}
+                </strong>
+                <span className="block text-xs text-muted-foreground">
+                  {row.available === row.usual
+                    ? "none off"
+                    : `${row.usual - row.available} of ${row.usual} off`}
+                </span>
+              </td>
               {cols.map(({ i }) => {
                 const cell = row.cells[i] as Cell;
                 const { className: tone, style, patch } = cellLook(cell, data.types);
@@ -614,10 +646,6 @@ function AvailabilityGrid({
                   </td>
                 );
               })}
-              <td className="border-t border-line-soft px-3.5 text-right">
-                <strong className="text-lg">{row.available} d</strong>
-                <span className="block text-xs text-muted-foreground">of {row.usual}</span>
-              </td>
             </tr>
           ))}
         </tbody>
