@@ -8504,7 +8504,7 @@
           },
           "truncated": {
             "type": "boolean",
-            "description": "True when there were more tickets than were read"
+            "description": "True when some may be missing: there were more tickets than were read, or a read failed"
           }
         },
         "required": [

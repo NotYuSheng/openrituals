@@ -522,8 +522,10 @@ async function setup(
       items: planning.backlogCut ? [] : backlog.map((b) => ({ ...b })),
       truncated: planning.backlogCut,
     }),
-    unexplainedClosings: async (_s: Session, _g: string, where: object) =>
-      planning.closings("milestoneTitle" in where),
+    unexplainedClosings: async (_s: Session, _g: string, where: object) => ({
+      found: planning.closings("milestoneTitle" in where),
+      truncated: false,
+    }),
     // Issues' start dates (#355), by ref; one that isn't set is null, "?" one unreadable.
     startDates: async (_s: Session, refs: string[]) =>
       new Map(
@@ -3974,6 +3976,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       (await (await as("sam").get(url)).json()) as {
         sprint: { ref: string; unexplained: unknown; advice: { problem: string }[] }[];
         outside: { ref: string; unexplained: unknown }[];
+        truncated: boolean;
       };
     const found = await read();
     // Dropped from the backlog during the sprint.
@@ -3983,10 +3986,19 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       unexplained: { by: alex },
       advice: [{ problem: "Closed, with no comment saying why" }],
     });
+    // Closed by a bot: nobody is named, so it's for whoever was assigned.
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      members: { notPeople: ["Alex"] },
+    });
+    expect((await read()).sprint.find((i) => i.ref === "my-team/core#1")?.unexplained).toEqual({
+      by: null,
+    });
     planning.closings = () => {
       throw new GitLabError("GitLab answered 502", 502);
     };
-    expect((await read()).sprint.map((i) => i.ref)).toEqual(["my-team/core#2", "my-team/core#3"]);
+    const without = await read();
+    expect(without.sprint.map((i) => i.ref)).toEqual(["my-team/core#2", "my-team/core#3"]);
+    expect(without.truncated).toBe(true);
   });
 
   it("asks each person to ready their own next-sprint tickets, the backlog owner to sign off (#390)", async () => {

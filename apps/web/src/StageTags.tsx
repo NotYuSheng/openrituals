@@ -12,7 +12,7 @@ import {
   type UnexplainedClosing,
 } from "@openrituals/shared";
 import { ChevronRight, TriangleAlert } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { fetchParsed } from "./api.js";
 import { GuideLink } from "./GuideLink.js";
@@ -115,22 +115,21 @@ export function StatusFixes({
 }) {
   const on = rules.planning.checkStatuses;
   const [found, setFound] = useState<{ key: string; value: TicketChecks } | null>(null);
-  const last = useRef({ key: "", at: 0 });
   const key = `${group}\n${milestone}`;
   useEffect(() => {
     if (!on) return;
-    // The page shows its kept copy, then GitLab's seconds later: one read of these does for both.
-    if (last.current.key === key && Date.now() - last.current.at < 15_000) return;
-    last.current = { key, at: Date.now() };
+    let newest = true;
+    // The page shows its kept copy, then GitLab's: the checks follow the copy that's shown, so a
+    // ticket closed a moment ago is among them.
     fetchParsed(`/api/v1/ticket-checks?${new URLSearchParams({ group, milestone })}`, (v) =>
       TicketChecksSchema.parse(v),
     )
-      // Only for what's still shown.
-      .then((value) => last.current.key === key && setFound({ key, value }))
+      .then((value) => newest && setFound({ key, value }))
       // An extra: the last good answer stays, and the next sync asks again.
-      .catch(() => {
-        if (last.current.key === key) last.current = { key: "", at: 0 };
-      });
+      .catch(() => undefined);
+    return () => {
+      newest = false;
+    };
   }, [on, key, group, milestone, syncedAt]);
 
   if (!on) return null;
@@ -167,9 +166,9 @@ export function StatusFixes({
         </div>
         <FixList title="In this sprint" items={inSprint} rules={rules} />
         <FixList title="Not in a sprint" items={noSprint} rules={rules} />
-        {current && shown?.truncated && (
+        {shown?.truncated && (
           <p className="text-sm text-warn-ink">
-            There are more tickets in no sprint than were read, so some may be missing here.
+            Not every ticket could be read from GitLab, so some may be missing here.
           </p>
         )}
       </div>

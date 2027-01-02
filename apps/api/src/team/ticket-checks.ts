@@ -51,22 +51,37 @@ export function registerTicketCheckRoutes(
       const dropped = (i: SprintItem) =>
         i.state === "closed" && ticketStage(i, rules).stage === "closed";
       // Closed with nothing saying why: reads of their own, and an extra, so the other checks
-      // don't need them to work.
+      // don't need them to work; `truncated` says some may be missing.
+      const none = { found: [], truncated: false };
       const closings = async (where: Parameters<SprintService["unexplainedClosings"]>[2]) =>
         rules.planning.closedNeedsComment
-          ? sprints.unexplainedClosings(session, team.group.path, where).catch(() => [])
-          : [];
+          ? sprints
+              .unexplainedClosings(session, team.group.path, where)
+              .catch(() => ({ ...none, truncated: true }))
+          : none;
       const [backlog, here, elsewhere] = await Promise.all([
         // What's in no sprint now says nothing about one that's over.
         active
           ? sprints.backlog(session, team.group.path)
           : { items: [] as SprintItem[], truncated: false },
         // Only when one in the sprint was closed as not needed.
-        sprint.data.items.some(dropped) ? closings({ milestoneTitle: milestone.title }) : [],
+        sprint.data.items.some(dropped) ? closings({ milestoneTitle: milestone.title }) : none,
         // Dropped from the backlog during this sprint.
-        active && milestone.startDate ? closings({ noMilestoneSince: milestone.startDate }) : [],
+        active && milestone.startDate
+          ? closings({
+              noMilestoneSince: milestone.startDate,
+              timeZone: rules.standup.timeZone ?? "UTC",
+            })
+          : none,
       ]);
-      const by = new Map([...here, ...elsewhere].map((c) => [c.item.ref, { by: c.by }]));
+      // A bot that closed one can't say why: then it's for whoever was assigned.
+      const notPeople = new Set(rules.members.notPeople.map((u) => u.toLowerCase()));
+      const by = new Map(
+        [...here.found, ...elsewhere.found].map((c) => [
+          c.item.ref,
+          { by: c.by && !notPeople.has(c.by.username.toLowerCase()) ? c.by : null },
+        ]),
+      );
       const check = (items: readonly SprintItem[], inSprint: boolean): CheckedTicket[] =>
         items.flatMap((i) => {
           const unexplained = (dropped(i) && by.get(i.ref)) || null;
@@ -80,10 +95,10 @@ export function registerTicketCheckRoutes(
           checking: true,
           sprint: check(sprint.data.items, true),
           outside: check(
-            [...backlog.items, ...elsewhere.map((c) => c.item).filter(dropped)],
+            [...backlog.items, ...elsewhere.found.map((c) => c.item).filter(dropped)],
             false,
           ),
-          truncated: sprint.data.truncated || backlog.truncated,
+          truncated: [sprint.data, backlog, here, elsewhere].some((x) => x.truncated),
         },
         200,
       );

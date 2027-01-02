@@ -59,6 +59,7 @@ function fakeGitLab() {
     graphqlCalls: 0,
     auth: [] as string[],
     issueQuery: "",
+    closedPages: "one" as "one" | "full",
   };
   const impl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
@@ -79,6 +80,9 @@ function fakeGitLab() {
         _links: { closed_as_duplicate_of: null },
         ...over,
       });
+      if (state.closedPages === "full") {
+        return Response.json(Array.from({ length: 100 }, (_, i) => issue(i + 1)));
+      }
       return Response.json([
         issue(1),
         issue(2, { user_notes_count: 2 }),
@@ -262,9 +266,10 @@ describe("GitLab sprint source", () => {
 
   it("finds tickets closed with nothing saying why, and who closed them", async () => {
     const { source, gl } = setup();
-    const inSprint = await source.unexplainedClosings(session(), "my-team", {
+    const { found: inSprint, truncated } = await source.unexplainedClosings(session(), "my-team", {
       milestoneTitle: "Sprint 2",
     });
+    expect(truncated).toBe(false);
     expect(inSprint.map((c) => [c.item.iid, c.by?.username ?? null])).toEqual([
       [1, "alex"],
       [5, null],
@@ -277,11 +282,20 @@ describe("GitLab sprint source", () => {
     });
     expect(gl.state.issueQuery).toContain("milestone=Sprint+2&state=closed");
     // In no sprint: only those closed since a day, so not ones with no closing date.
-    const dropped = await source.unexplainedClosings(session(), "my-team", {
-      noMilestoneSince: "2026-11-11",
-    });
-    expect(dropped.map((c) => c.item.iid)).toEqual([1, 5]);
-    expect(gl.state.issueQuery).toContain("milestone_id=None&updated_after=2026-11-11");
+    const dropped = async (noMilestoneSince: string, timeZone: string) =>
+      (
+        await source.unexplainedClosings(session(), "my-team", { noMilestoneSince, timeZone })
+      ).found.map((c) => c.item.iid);
+    expect(await dropped("2026-11-11", "UTC")).toEqual([1, 5]);
+    expect(gl.state.issueQuery).toContain("milestone_id=None&updated_after=2026-11-10");
+    // #7 was closed at 10:00 UTC on 2 Nov: already the 3rd in Kiritimati.
+    expect(await dropped("2026-11-03", "UTC")).toEqual([1, 5]);
+    expect(await dropped("2026-11-03", "Pacific/Kiritimati")).toEqual([1, 5, 7]);
+    gl.state.closedPages = "full";
+    expect(
+      (await source.unexplainedClosings(session(), "my-team", { milestoneTitle: "Sprint 2" }))
+        .truncated,
+    ).toBe(true);
   });
 
   it("reports an unknown or invisible group as not found", async () => {

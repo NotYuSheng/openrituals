@@ -5,6 +5,7 @@ import {
   parseFullRef,
   type Sprint,
   type SprintItem,
+  zonedNow,
 } from "@openrituals/shared";
 import type { Session } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
@@ -282,24 +283,35 @@ export class GitLabSprintSource {
    * Tickets closed with nothing on them saying why, and who closed each: a milestone's, or those
    * in no milestone closed since a day. GitLab itself says why for one moved to another project or
    * closed as a duplicate. REST: GraphQL doesn't say who closed it. Read fresh, at most a few pages.
+   * The day is the team's, in its time zone.
    */
   async unexplainedClosings(
     session: Session,
     group: string,
-    where: { milestoneTitle: string } | { noMilestoneSince: string },
-  ): Promise<{ item: SprintItem; by: Person | null }[]> {
-    const since = "noMilestoneSince" in where ? where.noMilestoneSince : null;
+    where: { milestoneTitle: string } | { noMilestoneSince: string; timeZone: string },
+  ): Promise<{ found: { item: SprintItem; by: Person | null }[]; truncated: boolean }> {
+    const outside = "noMilestoneSince" in where ? where : null;
+    const closedSince = (at: string | null) =>
+      !outside ||
+      (at !== null && zonedNow(outside.timeZone, new Date(at)).date >= outside.noMilestoneSince);
+    // A day early, for any time zone; each one's own day is checked below.
+    const from = outside && new Date(Date.parse(outside.noMilestoneSince) - 86_400_000);
+    let truncated = false;
     const found: { item: SprintItem; by: Person | null }[] = [];
     const person = (u: RestUser): Person => ({
       username: u.username,
       name: u.name,
       avatarUrl: u.avatar_url ? this.#absolute(u.avatar_url) : null,
     });
-    for (let page = 1; page <= MAX_BACKLOG_PAGES; page++) {
+    for (let page = 1; ; page++) {
+      if (page > MAX_BACKLOG_PAGES) {
+        truncated = true;
+        break;
+      }
       const q = new URLSearchParams({
         ...("milestoneTitle" in where
           ? { milestone: where.milestoneTitle }
-          : { milestone_id: "None", updated_after: `${where.noMilestoneSince}T00:00:00Z` }),
+          : { milestone_id: "None", updated_after: from?.toISOString() ?? "" }),
         state: "closed",
         per_page: "100",
         page: String(page),
@@ -307,13 +319,15 @@ export class GitLabSprintSource {
       const res = await this.client.fetch(
         session,
         `/api/v4/groups/${encodeURIComponent(group)}/issues?${q}`,
+        // An extra to the checks that wait for it: not for long.
+        { signal: AbortSignal.timeout(10_000) },
       );
       if (!res.ok) throw new GitLabError(`GitLab answered ${res.status}`, res.status);
       const issues = (await res.json()) as RestIssue[];
       for (const i of issues) {
         if (i.user_notes_count > 0 || i.moved_to_id || i._links?.closed_as_duplicate_of) continue;
         // Imported ones may have no closing date: nobody to ask about those.
-        if (since && (!i.closed_at || i.closed_at < since)) continue;
+        if (!closedSince(i.closed_at)) continue;
         const ref = i.references.full;
         const type = i.issue_type ?? "issue";
         found.push({
@@ -344,7 +358,7 @@ export class GitLabSprintSource {
       }
       if (issues.length < 100) break;
     }
-    return found;
+    return { found, truncated };
   }
 
   /**

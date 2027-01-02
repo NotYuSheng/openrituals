@@ -348,9 +348,10 @@ export const TicketChecksSchema = z
       description:
         "Tickets in no sprint whose status doesn't fit: open ones, and ones closed since the sprint started with nothing saying why; none for a closed sprint",
     }),
-    truncated: z
-      .boolean()
-      .meta({ description: "True when there were more tickets than were read" }),
+    truncated: z.boolean().meta({
+      description:
+        "True when some may be missing: there were more tickets than were read, or a read failed",
+    }),
   })
   .meta({ id: "TicketChecks" });
 export type TicketChecks = z.infer<typeof TicketChecksSchema>;
