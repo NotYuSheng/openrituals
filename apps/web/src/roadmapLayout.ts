@@ -118,12 +118,22 @@ export function shiftWindow(w: { from: string; to: string }, dir: -1 | 1): Roadm
 }
 export type Filter = "all" | "overdue" | "need_dates" | "no_status" | "not_started";
 
+/** A ticket that belongs in a row but has no date to draw it by. */
+export interface Undated {
+  item: SprintItem;
+  status: Status;
+  /** The date that would draw it. */
+  missing: "start date" | "due date";
+}
+
 export interface Lane {
   key: string;
   title: string;
   /** Set when grouping by person (null = unassigned). */
   person?: Person | null;
   bars: Bar[];
+  /** Open ones with no bar for want of a date (#625): listed after those with one. */
+  undated: Undated[];
   /** With no bars (#573): why there's nothing to draw. */
   note?: string;
 }
@@ -164,8 +174,6 @@ export interface Roadmap {
   todayCol: number | null;
   sprintEndCol: number | null;
   lanes: Lane[];
-  /** Open tickets that need a date to be on the timeline, listed in the tray. */
-  unplacedCount: number;
   /**
    * Where the due date means finished (#533): open tickets nobody has started, with no start date.
    * Not on the timeline yet, and not a gap.
@@ -389,19 +397,20 @@ export function buildRoadmap(
   const means = options.dueDateMeans ?? "plan";
   const span = (i: SprintItem) => spanOf(i, sprint.milestone.startDate, today, means);
   const allPlaced = sprint.items.filter((i) => span(i) !== null);
-  // Chips count what their filter can show on the timeline. "Need dates" also counts
-  // tickets with no due date: those are listed in the tray, which the view points to.
+  const unplaced = sprint.items.filter((i) => i.state === "open" && span(i) === null);
+  const waitsToStart = (i: SprintItem) => means === "finished" && !isStarted(i, map);
+  // In the rows without a bar (#625); one nobody has started isn't due there yet.
+  const allUndated = unplaced.filter((i) => !waitsToStart(i));
+  // Chips count what their filter shows in the rows, with a bar or without.
+  const inRows = [...allPlaced, ...allUndated];
   const counts: Counts = {
-    overdue: allPlaced.filter((i) => isOverdue(i, today, map, means)).length,
-    need_dates: sprint.items.filter((i) => needsDates(i, means, map)).length,
-    no_status: allPlaced.filter((i) => hasNoStatus(i, map)).length,
-    not_started: allPlaced.filter((i) => isNotStarted(i, today, map)).length,
+    overdue: inRows.filter((i) => isOverdue(i, today, map, means)).length,
+    need_dates: inRows.filter((i) => needsDates(i, means, map)).length,
+    no_status: inRows.filter((i) => hasNoStatus(i, map)).length,
+    not_started: inRows.filter((i) => isNotStarted(i, today, map)).length,
   };
   const tray = trayItems(sprint.items, hidden, means, map);
   const placed = allPlaced.filter((i) => matches(filter, i, today, map, means));
-  const unplaced = sprint.items.filter((i) => i.state === "open" && span(i) === null);
-  const waitsToStart = (i: SprintItem) => means === "finished" && !isStarted(i, map);
-  const unplacedCount = unplaced.filter((i) => !waitsToStart(i)).length;
   // One with no assignee is in the tray already.
   const inTray = new Set(tray.map((t) => t.item.ref));
   const notStartedYet = unplaced
@@ -509,7 +518,18 @@ export function buildRoadmap(
     lane.bars.push(bar);
   }
 
+  for (const item of allUndated) {
+    if (!matches(filter, item, today, map, means)) continue;
+    const status = statusOf(item, map);
+    laneFor(item, groupBy, status, lanes, hidden).undated.push({
+      item,
+      status,
+      missing: means === "finished" ? "start date" : "due date",
+    });
+  }
+
   for (const lane of lanes.values()) {
+    lane.undated.sort((a, b) => a.item.ref.localeCompare(b.item.ref));
     lane.bars.sort(
       (a, b) =>
         a.startCol - b.startCol || a.endCol - b.endCol || a.item.ref.localeCompare(b.item.ref),
@@ -530,13 +550,15 @@ export function buildRoadmap(
     todayCol,
     sprintEndCol,
     lanes: ordered,
-    unplacedCount,
     notStartedYet,
     tray,
     counts,
     dueDateMeans: means,
   };
 }
+
+/** How many tickets a row has, with a bar or without. */
+export const inLane = (l: Pick<Lane, "bars" | "undated">) => l.bars.length + l.undated.length;
 
 const tickets = (n: number) => `${n} ticket${n === 1 ? "" : "s"}`;
 
@@ -584,11 +606,13 @@ export function shownLanes(
     .map((l) => ({
       ...l,
       bars: state === "all" ? l.bars : l.bars.filter((b) => b.item.state === state),
+      // All open.
+      undated: state === "closed" ? [] : l.undated,
     }))
-    .filter((l) => l.bars.length > 0);
+    .filter((l) => inLane(l) > 0);
   if (groupBy !== "person" || filter !== "all") return lanes;
   const hidden = hiddenSet(options.notPeople);
-  const drawn = new Set(lanes.flatMap((l) => l.bars.map((b) => b.item.ref)));
+  const drawn = new Set(lanes.flatMap((l) => [...l.bars, ...l.undated].map((b) => b.item.ref)));
   const have = new Set(lanes.map((l) => l.key.toLowerCase()));
   const empty = people
     .filter(
@@ -600,6 +624,7 @@ export function shownLanes(
         title: p.name,
         person: { username: p.username, name: p.name, avatarUrl: p.avatarUrl },
         bars: [],
+        undated: [],
         note: emptyNote(
           items.filter((i) => i.assignees.some((a) => a.username === p.username)),
           state,
@@ -629,7 +654,7 @@ function laneFor(
   hidden: ReadonlySet<string> = new Set(),
 ): Lane {
   let key: string;
-  let lane: Omit<Lane, "bars">;
+  let lane: Omit<Lane, "bars" | "undated">;
   if (groupBy === "project") {
     key = item.projectPath;
     lane = { key, title: item.projectPath };
@@ -645,7 +670,7 @@ function laneFor(
   }
   const existing = lanes.get(key);
   if (existing) return existing;
-  const created = { ...lane, bars: [] };
+  const created: Lane = { ...lane, bars: [], undated: [] };
   lanes.set(key, created);
   return created;
 }

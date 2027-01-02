@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2027-01-02-undated-in-rows",
+    date: "2027-01-02",
+    title: "Tickets with no dates are in their person's row on the roadmap",
+    text: "A ticket that lacks the date to draw it by is now in its person's row with the rest, saying which date to set in GitLab, instead of in a list under the chart.",
+    area: "Roadmap",
+  },
+  {
     id: "2027-01-02-no-footer",
     date: "2027-01-02",
     title: "No more line at the bottom of every page",
