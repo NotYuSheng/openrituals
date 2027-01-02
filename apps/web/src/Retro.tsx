@@ -2107,6 +2107,7 @@ function SprintData({
           </h4>
           <p className="text-sm text-muted-foreground">
             Look back at the sprint for ideas, then write a card about what stands out to you.
+            {d.topics.length > 0 && " Open a question below to start a card from it."}
           </p>
         </div>
         <div
@@ -2138,14 +2139,6 @@ function SprintData({
           </div>
         ))}
       </dl>
-      <div className="flex flex-col gap-0.5">
-        <h5 className="text-[15px] font-bold">Questions to think about</h5>
-        {d.topics.length > 0 && (
-          <p className="text-sm text-muted-foreground">
-            Open one to see what's behind it and start a card with <strong>What</strong> filled in.
-          </p>
-        )}
-      </div>
       {d.topics.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {mine
@@ -2153,14 +2146,19 @@ function SprintData({
             : `Nothing stands out: no ticket far over its estimate${n.added === 0 ? ", nothing added" : ""}, no rough days or blockers in standups.`}
         </p>
       ) : (
-        <ul className="flex flex-col gap-2">
-          {d.topics.map((t) => (
-            <Topic key={t.kind} topic={t} group={group} onStart={onStart} />
-          ))}
-        </ul>
+        <>
+          <h5 className="text-[15px] font-bold">Questions to think about</h5>
+          <ul className="flex flex-col gap-2">
+            {d.topics.map((t) => (
+              <Topic key={t.kind} topic={t} group={group} onStart={onStart} />
+            ))}
+          </ul>
+        </>
       )}
       <p className="text-xs text-muted-foreground">
-        From {sprint}'s tickets in GitLab and {mine ? "your" : "the team's"} standups.
+        {mine
+          ? `From your tickets in ${sprint} and your standups.`
+          : `From ${sprint}'s tickets in GitLab and the team's standups.`}
       </p>
     </section>
   );
@@ -2189,9 +2187,12 @@ function Topic({
             className="size-4 shrink-0 transition-transform group-open:rotate-90"
           />
           <span className="min-w-0 flex-1 font-semibold">{topic.question}</span>
-          <span className="shrink-0 rounded-full bg-muted px-2 text-xs font-semibold text-ink-2">
-            {topic.total}
-          </span>
+          {/* Health's "more work than days" has no tickets of its own to count (#590 review). */}
+          {topic.total > 0 && (
+            <span className="shrink-0 rounded-full bg-muted px-2 text-xs font-semibold text-ink-2">
+              {topic.total}
+            </span>
+          )}
         </summary>
         <div className="flex flex-col gap-2 border-t border-border px-3 py-2 text-sm">
           <p className="text-ink-2">{topic.fact}.</p>
