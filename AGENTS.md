@@ -15,7 +15,8 @@ OpenRituals: open-source sprint rituals on top of GitLab. Read `README.md`,
   behaviour.
 - **API first.** The UI may only use the public API. New UI behaviour needs an API endpoint
   in the OpenAPI spec first. After changing a route or schema, run `pnpm openapi` and commit
-  `docs/openapi.json`; a test fails when it is out of date.
+  `docs/openapi.json`; a test fails when it is out of date. A new route is an agent tool
+  (`apps/api/src/mcp.ts`) or is listed in `apps/api/src/not-tools.ts` with why not.
 - **Outward writes are drafts.** Posting to chat, commenting on tickets or changing GitLab
   data goes through the drafts flow unless the token has `write:direct` and the team lets
   agents do that kind of write at once (Team settings → Agents, #128). A message a lead

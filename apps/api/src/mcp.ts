@@ -19,7 +19,10 @@ interface ToolDef {
   hint?: string;
 }
 
-/** The tools, by route. A test checks each still exists in the spec. */
+/**
+ * The tools, by route. A test checks each still exists in the spec, and that every other route
+ * is in `NOT_TOOLS` with why (#604).
+ */
 export const MCP_TOOLS: ToolDef[] = [
   { name: "list_groups", method: "get", path: "/api/v1/groups", hint: "Start here: your teams." },
   { name: "list_sprints", method: "get", path: "/api/v1/milestones" },
@@ -58,12 +61,36 @@ export const MCP_TOOLS: ToolDef[] = [
     hint: "Merge requests waiting for your person's review, longest asked first, with where they are with each; then ones they've reviewed that are still open.",
   },
   { name: "team_calendar", method: "get", path: "/api/v1/calendar" },
+  {
+    name: "add_team_event",
+    method: "post",
+    path: "/api/v1/calendar/events",
+    hint: "On the whole team's Calendar at once: check the title and dates with your person first. `nobodyWorks` true is refused: a lead sets it in the app.",
+  },
+  {
+    name: "change_team_event",
+    method: "put",
+    path: "/api/v1/calendar/events/{id}",
+    hint: "Your person's own, or any if they're a lead. Send the title, dates and note in full, from team_calendar's `teamEvents` (`id` there): a note left out is removed.",
+  },
+  {
+    name: "remove_team_event",
+    method: "delete",
+    path: "/api/v1/calendar/events/{id}",
+    hint: "Your person's own, or any if they're a lead. For everyone, and it can't be undone: ask them first.",
+  },
   { name: "next_rituals", method: "get", path: "/api/v1/rituals/next" },
   {
     name: "my_prep_checklist",
     method: "get",
     path: "/api/v1/prep",
     hint: "What your person should do before the next retro or sprint session, and what they've ticked.",
+  },
+  {
+    name: "answer_last_action",
+    method: "put",
+    path: "/api/v1/prep/last-actions/{actionId}",
+    hint: "The actions are in my_prep_checklist, on the `retro-actions` item under `check.actions`, once it shows. The team sees who answered what at the retro, so the answer and the note are your person's own: ask them, never guess.",
   },
   {
     name: "waiting_tickets",

@@ -4,6 +4,7 @@ import { createApp } from "./app.js";
 import { HttpLlm, jsonIn } from "./assist/llm.js";
 import { aliasNames, criterionIn } from "./assist/routes.js";
 import { buildTools, MCP_TOOLS } from "./mcp.js";
+import { NOT_TOOLS } from "./not-tools.js";
 import { formatDocument, openApiDocument } from "./openapi.js";
 
 describe("committed OpenAPI spec", () => {
@@ -50,6 +51,24 @@ describe("MCP tools (#33)", () => {
     const spec = (await (await app.request("/openapi.json")).json()) as Record<string, unknown>;
     const tools = buildTools(spec);
     expect(tools.map((t) => t.def.name)).toEqual(MCP_TOOLS.map((t) => t.name));
+  });
+
+  it("every route is a tool, or listed as not one with why (#604)", async () => {
+    const app = createApp({ version: "test", gitlabUrl: null });
+    const spec = (await (await app.request("/openapi.json")).json()) as {
+      paths: Record<string, Record<string, unknown>>;
+    };
+    const routes = Object.entries(spec.paths)
+      .filter(([path]) => path.startsWith("/api/"))
+      .flatMap(([path, ops]) => Object.keys(ops).map((m) => `${m.toUpperCase()} ${path}`));
+    const chosen = [
+      ...MCP_TOOLS.map((t) => `${t.method.toUpperCase()} ${t.path}`),
+      ...Object.values(NOT_TOOLS).flat(),
+    ];
+    // A new route: make it a tool in mcp.ts, or list it in not-tools.ts under the reason.
+    expect(routes.filter((r) => !chosen.includes(r))).toEqual([]);
+    expect(chosen.filter((r) => !routes.includes(r))).toEqual([]);
+    expect(chosen.filter((r, i) => chosen.indexOf(r) !== i)).toEqual([]);
   });
 });
 

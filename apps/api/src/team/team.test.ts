@@ -6131,6 +6131,56 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect((await log("jordan", "&person=sam")).map((e) => e.username)).toEqual(["sam"]);
   });
 
+  it("lets an agent add, change and remove team events as its person (#604)", async () => {
+    const { app, as, token } = await agentSetup();
+    const call = async (name: string, args: unknown) => {
+      const res = await app.request("/mcp", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${tok}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+      });
+      const { result } = (await res.json()) as Record<string, any>;
+      return { error: result.isError as boolean, text: result.content[0].text as string };
+    };
+    const tok = await token(["read", "write:drafts"]);
+    const group = "my-team";
+    const body = { title: "Demo", startDate: "2026-11-20", endDate: "2026-11-20", portion: "pm" };
+    const shown = async () =>
+      (
+        await (
+          await as("sam").get("/api/v1/calendar?group=my-team&from=2026-11-16&to=2026-11-30")
+        ).json()
+      ).teamEvents as { id: string; title: string; portion: string }[];
+
+    expect((await call("add_team_event", { group, body })).error).toBe(false);
+    const [ev] = await shown();
+    expect(ev).toMatchObject({ title: "Demo", portion: "pm" });
+    const id = ev?.id as string;
+    const named = { ...body, title: "Demo day" };
+    expect((await call("change_team_event", { group, id, body: named })).error).toBe(false);
+    expect((await shown())[0]?.title).toBe("Demo day");
+    // A day off for everyone is a lead's to set in a browser, whoever the token acts as.
+    const off = { ...body, nobodyWorks: true };
+    for (const r of [
+      await call("add_team_event", { group, body: off }),
+      await call("change_team_event", { group, id, body: off }),
+    ]) {
+      expect(r.error).toBe(true);
+      expect(r.text).toMatch(/browser_only|Maintainer/);
+    }
+    expect((await call("remove_team_event", { group, id })).error).toBe(false);
+    expect(await shown()).toEqual([]);
+  });
+
   it("lets an agent add and take back its person's retro cards (#591)", async () => {
     const { app, as, token } = await agentSetup();
     const call = async (tok: string, name: string, args: unknown) => {
