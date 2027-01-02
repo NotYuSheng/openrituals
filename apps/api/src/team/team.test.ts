@@ -3314,6 +3314,67 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect((await read({ before: "yesterday" })).status).toBe(400);
   });
 
+  it("pages the conversation by message, with what answers quote (#623)", async () => {
+    const { as } = await setup();
+    const path = "/api/v1/team-conversation/messages";
+    const post = async (who: Who, text: string, replyTo: string | null = null) =>
+      (await as(who).send("POST", `${path}?group=my-team`, { text, replyTo })).json();
+    const first = await post("jordan", "First");
+    const second = await post("sam", "Second");
+    const answer = await post("sam", "Answer", first.id);
+    const deeper = await post("alex", "Answer to the answer", answer.id);
+    // In the first's thread, quoting the one it answers.
+    expect(answer).toMatchObject({ replyTo: first.id, quotes: first.id });
+    expect(deeper).toMatchObject({ replyTo: first.id, quotes: answer.id });
+    const read = async (q: Record<string, string>) => {
+      const body = await (
+        await as("sam").get(
+          `/api/v1/team-conversation?${new URLSearchParams({ group: "my-team", ...q })}`,
+        )
+      ).json();
+      const texts = (x: { text: string }[]) => x.map((m) => m.text);
+      return { ...body, texts: texts(body.messages), quotedTexts: texts(body.quoted) };
+    };
+    const page = await read({ by: "message", limit: "2" });
+    expect(page).toMatchObject({
+      texts: ["Answer", "Answer to the answer"],
+      quotedTexts: ["First"],
+      hasOlder: true,
+    });
+    // Whoever wrote what's quoted is named too.
+    expect(page.people.map((p: { username: string }) => p.username)).toContain("jordan");
+    expect(await read({ by: "message", limit: "2", before: page.start })).toMatchObject({
+      texts: ["First", "Second"],
+      quotedTexts: [],
+      hasOlder: false,
+    });
+    // Back to a message, and no further: not to its thread.
+    expect((await read({ by: "message", limit: "1", message: second.id })).texts).toEqual([
+      "Second",
+      "Answer",
+      "Answer to the answer",
+    ]);
+    // By thread, as before.
+    expect(await read({ limit: "1" })).toMatchObject({ texts: ["Second"], quotedTexts: [] });
+    // What was quoted is deleted: its answer still says it answered one that's gone.
+    await as("sam").send("DELETE", `${path}/${answer.id}?group=my-team`);
+    const left = await read({ by: "message" });
+    expect(left.messages.at(-1)).toMatchObject({ replyTo: first.id, quotes: answer.id });
+    expect(left.quotedTexts).toEqual([]);
+    const late = await as("sam").send("POST", `${path}?group=my-team`, {
+      text: "Too late",
+      replyTo: answer.id,
+    });
+    expect(late.status).toBe(404);
+    expect((await late.json()).message).toContain("has been deleted");
+    // So too for the first of a thread (#624 review).
+    await as("jordan").send("DELETE", `${path}/${first.id}?group=my-team`);
+    expect((await read({ by: "message" })).messages.at(-1)).toMatchObject({
+      replyTo: null,
+      quotes: answer.id,
+    });
+  });
+
   it("keeps a team conversation: messages, answers, mentions, reactions (#323)", async () => {
     const { as, store } = await setup();
     const q = "?group=my-team";
@@ -3460,6 +3521,12 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     );
     const topId = thread.find((m) => m.text === "Top")?.id;
     expect(thread.filter((m) => m.text !== "Top").every((m) => m.replyTo === topId)).toBe(true);
+    // Each quotes exactly what it answers (#624 review).
+    const exact = Object.fromEntries(
+      (await store.teamMessages(5, {})).map((m) => [m.text, { id: m.id, quotes: m.quotes }]),
+    );
+    expect(exact["First answer"]?.quotes).toBe(topId);
+    expect(exact["Answer to an answer"]?.quotes).toBe(exact["First answer"]?.id);
     const offset = (await store.teamMessages(5, {})).find((m) => m.text === "Answer to an answer");
     expect(offset?.createdAt).toBe("2026-11-30T19:00:00.000Z");
     // An answer is in its message's sprint, whatever sprint is sent.
