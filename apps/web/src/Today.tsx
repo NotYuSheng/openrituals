@@ -1442,12 +1442,13 @@ export function PrepCard({
                 {/* The icon and the words say how close it is, not only the colour. */}
                 <dd
                   className={cn(
-                    "mt-0.5 flex items-center gap-2 rounded-lg border-2 px-3 py-1.5 text-lg font-bold",
+                    // No taller than the date beside it, its text under its label.
+                    "-ml-2 flex items-center gap-1.5 rounded-md px-2 text-lg font-bold",
                     level === "today"
-                      ? "border-warn bg-danger-soft text-warn-ink"
+                      ? "bg-danger-soft text-warn-ink"
                       : level === "soon"
-                        ? "border-amber bg-amber-soft text-amber-ink"
-                        : "border-primary bg-accent text-accent-foreground",
+                        ? "bg-amber-soft text-amber-ink"
+                        : "bg-accent text-accent-foreground",
                   )}
                 >
                   <ByIcon aria-hidden="true" className="size-5 shrink-0" />

@@ -164,7 +164,7 @@ Then sign in to GitLab as `root`, create your team's group and invite people. Se
 
 **More**
 
-- **Install it on a phone:** it's a PWA; over HTTPS, add it to the home screen. Standup reminders
+- **Install it on a phone:** it's a PWA; over HTTPS, add it to the home screen (Settings → GitLab & about). Standup reminders
   also need Web Push keys (`VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`); see
   [Configuration](docs/configuration.md).
 

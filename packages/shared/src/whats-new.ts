@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2027-01-02-no-footer",
+    date: "2027-01-02",
+    title: "No more line at the bottom of every page",
+    text: "The version, GitLab's address, the API docs and Install the app are now in Settings, under GitLab & about.",
+    area: "Settings",
+  },
+  {
     id: "2027-01-02-conversation-one-card",
     date: "2027-01-02",
     title: "More room in the team conversation",

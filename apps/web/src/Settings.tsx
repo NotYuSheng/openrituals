@@ -15,6 +15,7 @@ import { fetchParsed } from "./api.js";
 import { ChatSetting } from "./ChatSetting.js";
 import { EditionFeatures, editionText, useEdition } from "./Edition.js";
 import { HolidayCalendars } from "./HolidayCalendars.js";
+import { InstallApp } from "./Install.js";
 import { LlmConnectionCard } from "./LlmConnection.js";
 import { openPage, pageOf, setLeaveGuard, settingsChanged } from "./nav.js";
 import { ReminderSetting } from "./Reminders.js";
@@ -516,7 +517,16 @@ function About({ group, meta }: { group: string; meta: Meta }) {
           </Row>
           <Row name="Group">{group || "none chosen"}</Row>
           <Row name="OpenRituals">{meta.version}</Row>
+          <Row name="API">
+            <a
+              href="/docs"
+              className="-my-2.5 inline-flex min-h-11 items-center text-primary underline"
+            >
+              API docs
+            </a>
+          </Row>
         </dl>
+        <InstallApp />
         {ed.edition?.note && <p className="text-sm text-muted-foreground">{ed.edition.note}</p>}
         {ed.error && (
           <p role="alert" className="text-sm text-warn-ink">

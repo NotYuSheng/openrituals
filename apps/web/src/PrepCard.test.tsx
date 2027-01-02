@@ -42,7 +42,7 @@ describe("the deadline on the Get ready card (#581, #618)", () => {
     const early = html("2027-01-02");
     expect(early).toContain("Finish this by");
     expect(early).toContain("Tue 5 Jan, your last working day before it");
-    expect(early).toContain("border-primary bg-accent");
+    expect(early).toContain("bg-accent text-accent-foreground");
   });
   it("is yellow on the last working day and red on the session's", () => {
     const soon = html("2027-01-05");
