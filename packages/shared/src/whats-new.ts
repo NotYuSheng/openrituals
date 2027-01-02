@@ -29,7 +29,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     id: "2027-01-02-chat-bubbles",
     date: "2027-01-02",
     title: "The team conversation reads like a chat app",
-    text: "Messages are compact bubbles, so many more fit on the screen. Press the three dots beside one to react, reply, set a reminder, pin, edit or delete. And Today now says by when to finish your checklist, at the top.",
+    text: "Messages are compact bubbles, so many more fit on the screen. Press the three dots beside one to react, reply, set a reminder, pin, edit or delete. And the Get ready card on Today now says clearly when to finish your checklist by.",
     area: "Team conversation, Today",
   },
   {

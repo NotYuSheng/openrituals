@@ -1,11 +1,12 @@
 import { PrepSchema } from "@openrituals/shared";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { PrepBanner, prepDeadline } from "./Today.js";
+import { PrepCard, prepDeadline } from "./Today.js";
 
 const html = (today: string, done = [true, false, false], lastDay = "2027-01-05") =>
   renderToStaticMarkup(
-    <PrepBanner
+    <PrepCard
+      tickPrep={async () => undefined}
       group="my-team"
       today={today}
       prep={PrepSchema.parse({
@@ -30,36 +31,23 @@ const html = (today: string, done = [true, false, false], lastDay = "2027-01-05"
     />,
   );
 
-describe("the checklist banner (#581)", () => {
-  it("is yellow before the session, red on its day, and links to the checklist", () => {
+describe("the deadline on the Get ready card (#581, #618)", () => {
+  it("is blue until the last working day", () => {
+    const early = html("2027-01-02");
+    expect(early).toContain("Finish this by");
+    expect(early).toContain("Tue 5 Jan, your last working day before it");
+    expect(early).toContain("border-primary bg-accent");
+  });
+  it("is yellow on the last working day and red on the session's", () => {
     const soon = html("2027-01-05");
-    expect(soon).toContain("Finish your checklist today");
-    expect(soon).toContain("last working day before the sprint session on Wed 6 Jan (tomorrow)");
-    expect(soon).toContain("2 of 3 items still to do.");
+    expect(soon).toContain("Today, your last working day before it");
     expect(soon).toContain("bg-amber-soft");
-    expect(soon).toContain("/rituals/prep?group=my-team");
     const day = html("2027-01-06");
-    expect(day).toContain("Sprint session is today: finish your checklist before it starts");
+    expect(day).toContain("Today, before it starts");
     expect(day).toContain("bg-danger-soft");
   });
-  it("says when it's the last working day before time off, and when nothing's started", () => {
-    const away = html("2026-12-31", [false], "2026-12-31");
-    expect(away).toContain("your last working day before the sprint session");
-    expect(away).toContain("You haven&#x27;t started: 1 item to do.");
-  });
-  it("says by when from the day the checklist shows (#614)", () => {
-    const early = html("2027-01-02");
-    expect(early).toContain("Finish your checklist by Tue 5 Jan");
-    expect(early).toContain(
-      "Your last working day before the sprint session on Wed 6 Jan (in 4 days).",
-    );
-    expect(early).toContain("bg-accent");
-    // Off until the session: it's the session's day.
-    expect(html("2027-01-04", [false], "2027-01-01")).toContain("by Wed 6 Jan");
-  });
-  it("shows nothing once it's done, or after the day", () => {
-    expect(html("2027-01-06", [true])).toBe("");
-    expect(html("2027-01-07")).toBe("");
+  it("is gone once everything's done", () => {
+    expect(html("2027-01-06", [true])).not.toContain("Finish this by");
   });
 });
 

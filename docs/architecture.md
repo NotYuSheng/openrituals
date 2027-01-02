@@ -922,9 +922,9 @@ Once the session has started on its day (its first agenda item started), getting
 is over (#488): the checklist, Get ready and Who's ready move on to the next ritual, and so
 does a retro held in that session the same day. A session started earlier, to try it, doesn't
 count. The Session page and the Next line keep to the session until its day has passed.
-While items are left, Today's alert says when to finish the checklist by (#614): blue from the day
+While items are left, the Get ready card says when to finish them by (#618): blue from the day
 the checklist shows, yellow on someone's last working day before the session and red on its day
-(#581), until everything's done or they say they're ready. A team that shows the checklist only on
+(#581), when the card also comes first on Today, until everything's done or they say they're ready. A team that shows the checklist only on
 the day (0 working days before) gets only the red one.
 The suggested items, so anything that can be done alone is done beforehand:
 
