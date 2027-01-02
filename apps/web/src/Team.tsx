@@ -40,6 +40,7 @@ import {
   buildGrid,
   type Cell,
   datedSprints,
+  declaredText,
   HOLIDAY_CODE,
   impactText,
   patternNow,
@@ -417,7 +418,9 @@ export function TeamPage({ group }: { group: string; view?: "availability" }) {
             />
             <h3 className="-mb-2 text-base font-bold">Who's in</h3>
             <p className="-mt-2 text-sm text-ink-2">
-              Read only: a day opens in the Calendar, where time off is added and changed.
+              Working days are the ones each person declared in their working pattern, less time off
+              and days off for everyone. Read only: a day opens in the Calendar, where time off is
+              added and changed.
             </p>
             <AvailabilityGrid
               data={d}
@@ -604,11 +607,7 @@ function AvailabilityGrid({
                 <strong className="block text-base leading-tight whitespace-nowrap sm:text-lg">
                   {row.available} {row.available === 1 ? "day" : "days"}
                 </strong>
-                <span className="block text-xs text-muted-foreground">
-                  {row.available === row.usual
-                    ? "none off"
-                    : `${row.usual - row.available} of ${row.usual} off`}
-                </span>
+                <span className="block text-xs text-muted-foreground">{declaredText(row)}</span>
               </td>
               {cols.map(({ i }) => {
                 const cell = row.cells[i] as Cell;

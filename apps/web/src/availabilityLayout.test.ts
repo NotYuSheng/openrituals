@@ -416,3 +416,12 @@ describe("the pattern a sprint shows (#421)", () => {
     ]);
   });
 });
+
+describe("a person's declared working days (#610)", () => {
+  it("says how many they declared and how many are off", async () => {
+    const { declaredText } = await import("./availabilityLayout.js");
+    expect(declaredText({ usual: 23, available: 17.5 })).toBe("23 declared, 5.5 off");
+    expect(declaredText({ usual: 1, available: 1 })).toBe("1 declared, none off");
+    expect(declaredText({ usual: 0, available: 0 })).toBe("none declared");
+  });
+});
