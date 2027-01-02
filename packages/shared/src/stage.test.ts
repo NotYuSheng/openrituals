@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_TEAM_SETTINGS } from "./rag.js";
 import type { SprintItem } from "./sprints.js";
-import { type StageRules, stageAdvice, ticketStage, ticketStages } from "./stage.js";
+import { type StageRules, stageAdvice, ticketStage, ticketStages, todoLabelIn } from "./stage.js";
 
 const D = DEFAULT_TEAM_SETTINGS;
 const rules = (planning: Partial<StageRules["planning"]> = {}): StageRules => ({
@@ -33,6 +33,14 @@ const ticket = (labels: string[], over: Partial<SprintItem> = {}): SprintItem =>
 });
 const said = (i: SprintItem, inSprint = true, r = rules()) =>
   stageAdvice(i, r, inSprint).map((a) => a.problem);
+
+describe("todoLabelIn", () => {
+  it("is GitLab's own spelling, never one it doesn't have or that means something else", () => {
+    expect(todoLabelIn(["bug", "status::To Do"], rules())).toBe("status::To Do");
+    expect(todoLabelIn(["bug"], rules())).toBeNull();
+    expect(todoLabelIn(["status::To Do"], rules({ unsortedLabels: ["status::to do"] }))).toBeNull();
+  });
+});
 
 describe("ticketStage", () => {
   it("names each stage from the team's labels, in any case", () => {

@@ -21,6 +21,7 @@ import {
   patternsOf,
   planChanges,
   planChecks,
+  planLabelChanges,
   planTicket,
   readTeamSettings,
   type SortLabels,
@@ -30,6 +31,7 @@ import {
   sprintGoal,
   type TeamSettings,
   timeOffType,
+  todoLabelIn,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import type { Session } from "../auth/sessions.js";
@@ -208,7 +210,15 @@ async function loadPlanning(
   // Ready for a sprint, by the team's labels (#238): those go first in the picker (#239).
   const readyLabels = settings.session.ready.labels;
   // Sorting into the backlog (#335), when the team has a backlog label.
-  const sortLabels = sortLabelsOf(settings);
+  const sorts = sortLabelsOf(settings);
+  const sortLabels = sorts && {
+    ...sorts,
+    // What a planned ticket gets (#631), only if the group has it: adding a label GitLab doesn't
+    // have would make one. Without it, planning still works.
+    planned: sorts.todo.length
+      ? todoLabelIn(await sprints.groupLabels(session, team.group.path).catch(() => []), settings)
+      : null,
+  };
   const tickets = new Map<string, PlanTicket>();
   const add = (i: (typeof sprint.items)[number], inSprint: boolean) =>
     tickets.set(
@@ -395,6 +405,8 @@ export function sortLabelsOf(settings: TeamSettings): SortLabels | null {
     blockedAll: status.blocked,
     unsorted: planning.unsortedLabels,
     todo: planning.todoLabels,
+    planned: null,
+    epics: planning.uncheckedLabels,
     sorted: [
       ...session.ready.labels,
       ...status.in_progress,
@@ -610,6 +622,7 @@ async function writePlan(
     byRef.set(ch.ref, kinds);
   }
   const planned = new Map(p.items.map((i) => [i.ref, i]));
+  const labels = planLabelChanges(p.items, p.tickets, p.sorting, p.sortLabels);
   const results: { ref: string; ok: boolean; error: string | null }[] = [];
   for (const [ref, kinds] of byRef) {
     const t = p.tickets.get(ref);
@@ -647,10 +660,10 @@ async function writePlan(
       if (Object.keys(change).length && t.workItemId) {
         await sprints.updateWorkItem(session, t.workItemId, change);
       }
-      // Sorting (#335): its labels, by name.
-      const sort = p.sorting.find((s) => s.ref === ref);
-      if (kinds.has("label") && sort && p.sortLabels) {
-        await sprints.changeLabels(session, ref, sortLabelChange(t.labels, sort.to, p.sortLabels));
+      // Sorting (#335), and To Do or back to the backlog (#631): its labels, by name.
+      const label = labels.get(ref);
+      if (kinds.has("label") && label) {
+        await sprints.changeLabels(session, ref, { add: label.add, remove: label.remove });
       }
       results.push({ ref, ok: true, error: null });
     } catch (err) {

@@ -30,6 +30,13 @@ export const SortLabelsSchema = z
     todo: z.array(z.string()).default([]).meta({
       description: "Labels meaning planned and not started: off when it goes back",
     }),
+    planned: z.string().nullable().default(null).meta({
+      description:
+        "The To Do label a ticket planned into the sprint gets, as GitLab spells it; null when the group has none",
+    }),
+    epics: z.array(z.string()).default([]).meta({
+      description: "Labels of epics, which run across sprints: planning leaves their status alone",
+    }),
     sorted: z.array(z.string()).meta({
       description: "Labels meaning it's been sorted already: Ready, and the other status labels",
     }),
@@ -116,7 +123,54 @@ export function sortLabelChange(
   };
 }
 
-const PLACE_NAME: Record<Place, string> = {
+/**
+ * Every label change writing the plan makes, by ticket: sorting (#335); To Do on a planned ticket
+ * in place of Backlog or "not sorted yet" (#631); and back to the backlog for one taken out of the
+ * sprint. A ticket that's been started keeps its status, and so does an epic.
+ */
+export function planLabelChanges(
+  items: readonly Pick<PlanItemInput, "ref">[],
+  tickets: ReadonlyMap<string, PlanTicket>,
+  sorting: readonly PlanSort[],
+  s: SortLabels | null,
+): Map<string, { to: Place | "todo"; add: string[]; remove: string[] }> {
+  const out = new Map<string, { to: Place | "todo"; add: string[]; remove: string[] }>();
+  if (!s) return out;
+  const put = (ref: string, to: Place | "todo", c: { add: string[]; remove: string[] }) => {
+    if (c.add.length || c.remove.length) out.set(ref, { to, ...c });
+  };
+  const planned = new Set(items.map((i) => i.ref));
+  for (const { ref, to } of sorting) {
+    const t = tickets.get(ref);
+    if (t && !planned.has(ref) && t.place !== to) put(ref, to, sortLabelChange(t.labels, to, s));
+  }
+  const { planned: todo } = s;
+  if (!todo) return out;
+  const own = (t: PlanTicket, xs: readonly (string | null)[]) => {
+    const want = lower(xs.filter((x): x is string => Boolean(x)));
+    return t.labels.filter((l) => want.has(l.toLowerCase()));
+  };
+  const keeps = (t: PlanTicket) => t.started || t.type === "Epic" || own(t, s.epics).length > 0;
+  for (const ref of planned) {
+    const t = tickets.get(ref);
+    if (!t || keeps(t)) continue;
+    const before = own(t, [s.backlog, ...s.unsorted]);
+    // Blocked alone is a status to some teams: nothing to change then.
+    if (t.place === "blocked" && before.length === 0) continue;
+    put(ref, "todo", { add: own(t, [todo, ...s.todo]).length ? [] : [todo], remove: before });
+  }
+  for (const t of tickets.values()) {
+    if (!t.inSprint || planned.has(t.ref) || out.has(t.ref) || keeps(t)) continue;
+    const remove = own(t, [todo, ...s.todo]);
+    if (!remove.length) continue;
+    const back = own(t, [s.backlog]).length || !s.backlog ? [] : [s.backlog];
+    put(t.ref, "backlog", { add: back, remove });
+  }
+  return out;
+}
+
+const PLACE_NAME: Record<Place | "todo", string> = {
+  todo: "To Do",
   unsorted: "Unsorted",
   backlog: "Backlog",
   blocked: "Blocked",
@@ -527,18 +581,24 @@ export function planChanges(
 ): PlanChange[] {
   const changes: PlanChange[] = [];
   const planned = new Set(items.map((i) => i.ref));
-  // Sorting (#335): labels, for tickets not planned into the sprint.
-  for (const s of sorting) {
-    const t = tickets.get(s.ref);
-    if (!t || !labels || planned.has(s.ref) || t.place === s.to) continue;
-    const { add, remove } = sortLabelChange(t.labels, s.to, labels);
-    if (!add.length && !remove.length) continue;
+  for (const [ref, { to, add, remove }] of planLabelChanges(items, tickets, sorting, labels)) {
+    const t = tickets.get(ref);
+    if (!t) continue;
+    const was =
+      to === "todo" && !remove.length
+        ? t.ready
+          ? "Ready"
+          : "No status"
+        : // Taken out of the sprint: To Do, whatever place its labels gave it.
+          PLACE_NAME[
+            t.inSprint && !planned.has(ref) && to === "backlog" && t.place === to ? "todo" : t.place
+          ];
     changes.push({
       ref: t.ref,
       title: t.title,
       kind: "label",
-      from: `${PLACE_NAME[t.place]}${remove.length ? ` (${remove.join(", ")})` : ""}`,
-      to: `${PLACE_NAME[s.to]}${add.length ? ` (${add.join(", ")})` : ""}`,
+      from: `${was}${remove.length ? ` (${remove.join(", ")})` : ""}`,
+      to: `${PLACE_NAME[to]}${add.length ? ` (${add.join(", ")})` : ""}`,
     });
   }
   for (const item of items) {

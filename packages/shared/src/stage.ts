@@ -87,6 +87,21 @@ const hasTodo = (rules: StageRules) => {
   return todoLabels.length > 0 && !todoLabels.some((l) => taken.has(l.toLowerCase()));
 };
 
+/**
+ * The label a ticket planned into a sprint gets: the team's first To Do label that GitLab has, in
+ * GitLab's own spelling (another spelling would make a new label). Null when there's none.
+ */
+export function todoLabelIn(names: readonly string[], rules: StageLabels): string | null {
+  const taken = takenLabels(rules);
+  for (const label of rules.planning.todoLabels) {
+    if (taken.has(label.toLowerCase())) continue;
+    const found =
+      names.find((n) => n === label) ?? names.find((n) => n.toLowerCase() === label.toLowerCase());
+    if (found) return found;
+  }
+  return null;
+}
+
 type Labelled = Pick<z.infer<typeof SprintItemSchema>, "labels">;
 
 /**
