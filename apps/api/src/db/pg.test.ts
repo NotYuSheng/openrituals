@@ -559,7 +559,8 @@ describe.skipIf(!url)("Postgres", () => {
 
   it("counts an event nobody works during as days off for its group (#601)", async () => {
     const store = new PgAvailabilityStore(sql);
-    const lead = { gitlabUserId: 9, lead: true };
+    const lead = { gitlabUserId: 9, lead: true, daysOff: true };
+    const agent = { gitlabUserId: 9, lead: true };
     const author = { gitlabUserId: 3, lead: false };
     const offsite = {
       title: "Offsite",
@@ -590,6 +591,9 @@ describe.skipIf(!url)("Postgres", () => {
     ).toMatchObject({ title: "Away", portion: "am", nobodyWorks: true });
     expect(await store.updateTeamEvent(71, e.id, offsite, author)).toBeNull();
     expect(await store.deleteTeamEvent(71, e.id, author)).toBe(false);
+    // Nor does a lead's token, even if the event became one after it was read.
+    expect(await store.updateTeamEvent(71, e.id, offsite, agent)).toBeNull();
+    expect(await store.deleteTeamEvent(71, e.id, agent)).toBe(false);
     await store.updateTeamEvent(71, e.id, { ...offsite, nobodyWorks: false }, lead);
     expect(await on("2027-03-01", "2027-03-31")).toEqual([]);
     expect(await store.deleteTeamEvent(71, e.id, author)).toBe(true);

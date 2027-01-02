@@ -46,7 +46,7 @@ export function offReason(
   // The most basic reason first: a day they never work, then a holiday, then time off.
   if (d.usual === 0) return "not one of your working days";
   if (d.holiday)
-    return `a day off for everyone (${data.holidays.find((h) => h.date === date)?.name ?? ""})`;
+    return `a day off for everyone (${[...new Set(data.holidays.filter((h) => h.date === date).map((h) => h.name))].join(", ")})`;
   const kinds = [
     ...new Set(timeOff.map((t) => timeOffType(data.types, t.kind).name.toLowerCase())),
   ];

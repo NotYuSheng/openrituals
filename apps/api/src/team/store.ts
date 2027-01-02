@@ -1168,6 +1168,8 @@ export type OwnGroup = { id: number; path: string };
 export interface EventActor {
   gitlabUserId: number;
   lead: boolean;
+  /** May change or remove one nobody works during: a lead in a browser. */
+  daysOff?: boolean;
 }
 
 /** A team event as stored: its author by GitLab ID. */
@@ -2623,7 +2625,8 @@ export class PgAvailabilityStore implements AvailabilityStore {
         nobody_works = coalesce(${e.nobodyWorks ?? null}::boolean, nobody_works),
         updated_at = now()
       where group_id = ${groupId} and id = ${id}::uuid
-        and (${by.lead} or (created_by = ${by.gitlabUserId} and not nobody_works))
+        and (${by.lead} or created_by = ${by.gitlabUserId})
+        and (${by.daysOff ?? false} or not nobody_works)
       returning ${this.sql.unsafe(EVENT_COLUMNS)}`;
     return row ? fromEventRow(row) : null;
   }
@@ -2632,7 +2635,8 @@ export class PgAvailabilityStore implements AvailabilityStore {
     if (!UUID.test(id)) return false;
     const res = await this.sql`
       delete from team_events where group_id = ${groupId} and id = ${id}::uuid
-        and (${by.lead} or (created_by = ${by.gitlabUserId} and not nobody_works))`;
+        and (${by.lead} or created_by = ${by.gitlabUserId})
+        and (${by.daysOff ?? false} or not nobody_works)`;
     return res.count > 0;
   }
 
@@ -4148,7 +4152,8 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   async updateTeamEvent(groupId: number, id: string, e: TeamEventInput, by: EventActor) {
     const existing = this.#events.get(id);
     if (!existing || existing.groupId !== groupId) return null;
-    if (!by.lead && (existing.createdBy !== by.gitlabUserId || existing.nobodyWorks)) return null;
+    if (!by.lead && existing.createdBy !== by.gitlabUserId) return null;
+    if (existing.nobodyWorks && !by.daysOff) return null;
     const row = {
       ...existing,
       ...e,
@@ -4162,7 +4167,8 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   async deleteTeamEvent(groupId: number, id: string, by: EventActor) {
     const e = this.#events.get(id);
     if (!e || e.groupId !== groupId) return false;
-    if (!by.lead && (e.createdBy !== by.gitlabUserId || e.nobodyWorks)) return false;
+    if (!by.lead && e.createdBy !== by.gitlabUserId) return false;
+    if (e.nobodyWorks && !by.daysOff) return false;
     return this.#events.delete(id);
   }
 

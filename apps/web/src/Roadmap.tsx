@@ -2,6 +2,7 @@ import {
   type DueDateMeans,
   type HolidayOff,
   holidayDates,
+  holidayRuns,
   holidayTitle,
   type Person,
   type Sprint,
@@ -26,6 +27,7 @@ import {
   type TicketState,
   type TrayItem,
 } from "./roadmapLayout.js";
+import { eventDates } from "./TeamEvents.js";
 import { labelStyle, TypeSwatch } from "./timeOffLook.js";
 
 /**
@@ -131,15 +133,9 @@ export function HolidayLine({
         )}
         Off for everyone
       </span>
-      {holidays.map((h) => (
+      {holidayRuns(holidays).map((h) => (
         <span key={`${h.date}:${h.name}`}>
-          {new Date(`${h.date}T00:00:00Z`).toLocaleDateString("en-GB", {
-            weekday: "short",
-            day: "numeric",
-            month: "short",
-            timeZone: "UTC",
-          })}
-          : {holidayTitle(h)}
+          {eventDates(h.date, h.to)}: {holidayTitle(h)}
         </span>
       ))}
     </p>

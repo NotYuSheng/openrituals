@@ -5,6 +5,7 @@ import {
   daysBetween,
   type Holiday,
   holidayDates,
+  holidayRuns,
   holidaysNamed,
   holidayTitle,
   MAX_RANGE_DAYS,
@@ -116,14 +117,12 @@ export function comingUp(data: AvailabilityResponse, today: string) {
         what: `${names.get(t.gitlabUserId) ?? "Someone"}: ${timeOffType(data.types, t.kind).name}${t.portion === "full" ? "" : t.portion === "am" ? " (morning)" : " (afternoon)"}`,
       })),
     // The same holiday can come from the group's and a parent group's calendars: once each.
-    ...holidaysNamed(data.holidays)
-      .filter((h) => h.date >= today)
-      .map((h) => ({
-        id: `h:${h.date}:${h.name}`,
-        start: h.date,
-        when: rangeText(h.date, h.date),
-        what: `Off for everyone: ${holidayTitle(h)}`,
-      })),
+    ...holidayRuns(holidaysNamed(data.holidays).filter((h) => h.date >= today)).map((h) => ({
+      id: `h:${h.date}:${h.name}`,
+      start: h.date,
+      when: rangeText(h.date, h.to),
+      what: `Off for everyone: ${holidayTitle(h)}`,
+    })),
   ];
   return items.sort((a, b) => a.start.localeCompare(b.start)).slice(0, 8);
 }

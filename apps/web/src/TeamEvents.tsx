@@ -20,6 +20,7 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { send } from "./api.js";
+import { settingsChanged } from "./nav.js";
 
 const PORTIONS: Record<Portion, string> = {
   full: "All day",
@@ -77,6 +78,8 @@ export function TeamEventDialog({
     setError(null);
     try {
       await work();
+      // Everyone's days changed (#601): Today, Health and the rest read them again.
+      if (nobodyWorks || event?.nobodyWorks) settingsChanged();
       onClose(true, removed);
     } catch (err) {
       setError((err as Error).message);
@@ -205,10 +208,11 @@ export function TeamEventDialog({
               </div>
             </div>
             <fieldset className="flex flex-col gap-1">
-              <legend className="text-sm font-medium">
+              <legend id={`${id}-when`} className="text-sm font-medium">
                 {startDate === endDate ? "When" : "When, each day"}
               </legend>
               <RadioGroup
+                aria-labelledby={`${id}-when`}
                 value={portion}
                 onValueChange={(v) => setPortion(v as Portion)}
                 className="flex flex-wrap gap-x-6 gap-y-0"

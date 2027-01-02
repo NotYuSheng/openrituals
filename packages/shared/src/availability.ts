@@ -508,7 +508,8 @@ export const AvailabilityResponseSchema = z
     people: z.array(TeamMemberSchema),
     timeOff: z.array(TimeOffSchema).meta({ description: "Entries overlapping from–to" }),
     holidays: z.array(HolidaySchema).meta({
-      description: "Public holidays from–to, from this group's and its parent groups' calendars",
+      description:
+        "Days off for everyone from–to: public holidays from this group's and its parent groups' calendars, and the group's own events nobody works during (#601; `calendarId` starts `event:`)",
     }),
     types: z.array(TimeOffTypeSchema).meta({ description: "The team's time-off types" }),
   })
@@ -601,6 +602,24 @@ export function holidaysNamed<T extends { date: string; name: string; off?: Holi
       ]),
     ).values(),
   ];
+}
+
+/** Named days off in a row as one (#602 review): a week's shutdown is a line, not seven. */
+export function holidayRuns<T extends { date: string; name: string; off: HolidayOff }>(
+  named: readonly T[],
+): (T & { to: string })[] {
+  const out: (T & { to: string })[] = [];
+  for (const h of [...named].sort((a, b) => a.date.localeCompare(b.date))) {
+    const run = out.find(
+      (r) =>
+        r.name === h.name &&
+        r.off === h.off &&
+        Date.parse(h.date) - Date.parse(r.to) === 86_400_000,
+    );
+    if (run) run.to = h.date;
+    else out.push({ ...h, to: h.date });
+  }
+  return out;
 }
 
 const NO_HOLIDAYS: HolidayDates = new Set<string>();

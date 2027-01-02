@@ -220,6 +220,31 @@ describe("helpers", () => {
 });
 
 describe("coming up", () => {
+  it("lists days off in a row once, so they don't push out someone's leave (#602 review)", async () => {
+    const { comingUp } = await import("./Team.js");
+    const day = (n: number) => `2027-03-${String(n).padStart(2, "0")}`;
+    const items = comingUp(
+      {
+        types: LEGACY_TIME_OFF_TYPES,
+        people: [{ gitlabUserId: 2, name: "Alex" }],
+        timeOff: [
+          { gitlabUserId: 2, kind: "leave", startDate: day(16), endDate: day(16), portion: "full" },
+        ],
+        holidays: Array.from({ length: 12 }, (_, i) => ({
+          date: day(i + 1),
+          name: "Shutdown",
+          off: "all",
+          calendarId: "event:e1",
+        })),
+      } as never,
+      "2027-02-20",
+    );
+    expect(items.map((i) => `${i.when} ${i.what}`)).toEqual([
+      "1–12 Mar Off for everyone: Shutdown",
+      "16 Mar Alex: Leave",
+    ]);
+  });
+
   it("lists time off and holidays from today, in date order", async () => {
     const { comingUp } = await import("./Team.js");
     const items = comingUp(

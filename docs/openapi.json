@@ -997,7 +997,7 @@
             "items": {
               "$ref": "#/components/schemas/Holiday"
             },
-            "description": "Public holidays from–to, from this group's and its parent groups' calendars"
+            "description": "Days off for everyone from–to: public holidays from this group's and its parent groups' calendars, and the group's own events nobody works during (#601; `calendarId` starts `event:`)"
           },
           "types": {
             "type": "array",

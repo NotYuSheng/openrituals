@@ -164,6 +164,13 @@ function assertDayOff(session: Session, me: Member) {
   if (token) throw new EventError(403, token.error, token.message);
 }
 
+/** Who's changing it, for the write's own check: what was read may have changed since. */
+const actor = (session: Session, me: Member) => ({
+  gitlabUserId: me.gitlabUserId,
+  lead: me.lead,
+  daysOff: me.lead && !browserOnly(session),
+});
+
 /** The team's event, which `me` may change; 404 when it isn't the team's (so IDs can't be probed). */
 async function editableEvent(deps: AvailabilityDeps, team: Team, me: Member, id: string) {
   const e = await stored(deps.store.getTeamEvent(team.group.id, id));
@@ -456,7 +463,7 @@ export function registerCalendarRoutes(
       const was = await editableEvent(availability, team, me, id);
       if (was.nobodyWorks || input.nobodyWorks) assertDayOff(session, me);
       const updated = await stored(
-        availability.store.updateTeamEvent(team.group.id, id, input, me),
+        availability.store.updateTeamEvent(team.group.id, id, input, actor(session, me)),
       );
       if (!updated) throw new EventError(404, "not_found", "That event doesn't exist");
       return c.json(presentTeamEvent(updated, team, me), 200);
@@ -477,7 +484,9 @@ export function registerCalendarRoutes(
       const was = await editableEvent(availability, team, me, id);
       if (was.nobodyWorks) assertDayOff(session, me);
       // Checked again in the delete itself, so a change in between can't slip past.
-      if (!(await stored(availability.store.deleteTeamEvent(team.group.id, id, me)))) {
+      if (
+        !(await stored(availability.store.deleteTeamEvent(team.group.id, id, actor(session, me))))
+      ) {
         throw new EventError(404, "not_found", "That event doesn't exist");
       }
       return c.body(null, 204);
