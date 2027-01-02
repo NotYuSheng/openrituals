@@ -672,6 +672,7 @@ export function TodayPage({
     asks: asksLeft.length,
     reviews: toReview,
     checklist: prepLeft,
+    checklistToday: extras.prep?.ritual?.date === today,
     drafts: extras.drafts,
     followUps,
     noEstimate: noEstimate.length,

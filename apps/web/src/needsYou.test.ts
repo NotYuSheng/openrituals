@@ -8,6 +8,7 @@ const none: Needs = {
   asks: 0,
   reviews: 0,
   checklist: false,
+  checklistToday: false,
   drafts: 0,
   followUps: 0,
   noEstimate: 0,
@@ -49,5 +50,7 @@ describe("what needs you on Today (#603)", () => {
       late: true,
     });
     expect(needsYou({ ...none, standupLate: true }).late).toBe(false);
+    expect(needsYou({ ...none, checklist: true, checklistToday: true }).late).toBe(true);
+    expect(needsYou({ ...none, checklistToday: true }).late).toBe(false);
   });
 });

@@ -573,7 +573,9 @@ function AvailabilityGrid({
                   <span className="hidden sm:block">
                     <Avatar name={row.person.name} url={row.person.avatarUrl} size={28} />
                   </span>
-                  {row.person.name}
+                  <span className="min-w-0 text-sm break-words sm:text-base">
+                    {row.person.name}
+                  </span>
                 </span>
                 <span className="block text-xs font-normal text-muted-foreground">
                   {patternSummary(patternNow(row.person, shownDay).days)}
@@ -596,7 +598,7 @@ function AvailabilityGrid({
                 </span>
               </th>
               <td className={cn(STICKY_DAYS, "border-t border-line-soft px-2 py-2.5")}>
-                <strong className="block text-lg leading-tight">
+                <strong className="block text-base leading-tight whitespace-nowrap sm:text-lg">
                   {row.available} {row.available === 1 ? "day" : "days"}
                 </strong>
                 <span className="block text-xs text-muted-foreground">
