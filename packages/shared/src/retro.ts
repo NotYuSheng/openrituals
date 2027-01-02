@@ -371,6 +371,10 @@ export const RetroListSchema = z
 export const RetroChangeSchema = z
   .object({
     phase: RetroPhaseSchema.optional(),
+    reopen: z.boolean().optional().meta({
+      description:
+        "Needed, as true, to move a finished retro back to a step (#607); otherwise that's refused (409 `finished`)",
+    }),
     timerMinutes: z.number().int().min(0).max(120).optional().meta({
       description: "Start a timer for this many minutes; 0 stops it",
     }),

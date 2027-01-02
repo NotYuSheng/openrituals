@@ -535,7 +535,7 @@ function Board({
       today,
     });
     if (ask && !window.confirm(ask)) return Promise.resolve(false);
-    return act("PATCH", "", { phase });
+    return act("PATCH", "", { phase, ...(s.retro.phase === "done" && { reopen: true }) });
   };
 
   return (

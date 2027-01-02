@@ -511,7 +511,10 @@ function AvailabilityGrid({
       aria-label="Availability grid"
       // A day reached with the keyboard comes out from under the fixed columns: the browser's own
       // scroll on focus takes one hidden there as in view.
-      onFocus={(e) => e.target.scrollIntoView({ block: "nearest", inline: "nearest" })}
+      onFocus={(e) => {
+        if (e.target.matches(":focus-visible"))
+          e.target.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }}
       className="relative scroll-pl-52 overflow-x-auto rounded-xl border border-border bg-card sm:scroll-pl-80"
     >
       <table className="w-full min-w-[1150px] border-separate border-spacing-y-0">

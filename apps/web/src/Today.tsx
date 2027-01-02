@@ -672,7 +672,9 @@ export function TodayPage({
     asks: asksLeft.length,
     reviews: toReview,
     checklist: prepLeft,
-    checklistToday: extras.prep?.ritual?.date === today,
+    // Not pressing once you've said you're ready (#608 review), as in the banner below it.
+    checklistToday:
+      !extras.prep?.readyAt && extras.prep?.ritual?.date === today ? extras.prep.ritual.name : null,
     drafts: extras.drafts,
     followUps,
     noEstimate: noEstimate.length,
@@ -1057,7 +1059,7 @@ export function TodayPage({
             )}
             {todo && extras.prep?.shown && (
               <PrepCard
-                key={extras.prep.ritual?.milestone.id ?? ""}
+                key={`${extras.prep.ritual?.milestone.id}:${extras.prep.ritual?.name}`}
                 prep={extras.prep}
                 group={group}
                 today={today}
@@ -1162,7 +1164,6 @@ function NeedsYouBanner({
   const Icon = !alert ? (clear ? Check : Info) : late ? OctagonAlert : TriangleAlert;
   return (
     <div
-      role="status"
       className={cn(
         "flex items-center gap-3 rounded-xl px-4",
         alert
@@ -1179,7 +1180,7 @@ function NeedsYouBanner({
     >
       <Icon aria-hidden="true" className={cn("shrink-0", alert ? "size-8" : "size-5")} />
       <div className="min-w-0">
-        <p className={alert ? "text-xl font-bold" : "font-semibold"}>
+        <p role="status" className={alert ? "text-xl font-bold" : "font-semibold"}>
           {failed
             ? "Some of what needs you couldn't be checked just now."
             : !loaded
@@ -1188,6 +1189,7 @@ function NeedsYouBanner({
                 ? "All clear: nothing needs you right now."
                 : `${count} ${count === 1 ? "thing needs" : "things need"} you`}
         </p>
+        {/* Outside the status line: it would be read out again at every change. */}
         {alert && <p>{parts.join(" · ")}</p>}
       </div>
     </div>
@@ -1460,7 +1462,7 @@ export function PrepCard({
           {all ? <Check className="size-5" /> : <ListChecks className="size-5" />}
         </span>
         <div className="flex min-w-0 flex-1 flex-col">
-          <h3 id={id} className="text-lg font-bold">
+          <h3 className="text-lg font-bold">
             {/* The whole heading row folds the card; stretched over it, so it's easy to hit. */}
             <button
               type="button"
@@ -1469,7 +1471,7 @@ export function PrepCard({
               onClick={fold}
               className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 text-left"
             >
-              <span>
+              <span id={id}>
                 {all ? "Ready for" : "Get ready for"} the {ritual.name.toLowerCase()}
               </span>
               <span className="flex items-center gap-1.5 text-sm font-semibold whitespace-nowrap tabular-nums text-ink-2">

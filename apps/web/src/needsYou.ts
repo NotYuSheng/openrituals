@@ -7,8 +7,8 @@ export interface Needs {
   asks: number;
   reviews: number;
   checklist: boolean;
-  /** The session it's for is today. */
-  checklistToday: boolean;
+  /** What it's for, when that's today and you haven't said you're ready; else null. */
+  checklistToday: string | null;
   drafts: number;
   followUps: number;
   noEstimate: number;
@@ -37,13 +37,18 @@ export function needsYou(n: Needs): { count: number; parts: string[]; late: bool
       ...many(n.asks, "ask for your help", "asks for your help"),
       ...many(n.reviews, "merge request to review", "merge requests to review"),
       ...(n.checklist
-        ? [n.checklistToday ? "Your checklist, for today's session" : "Your checklist"]
+        ? [
+            n.checklistToday
+              ? `Your checklist, for today's ${n.checklistToday.toLowerCase()}`
+              : "Your checklist",
+          ]
         : []),
       ...many(n.drafts, "draft to approve", "drafts to approve"),
       ...many(n.followUps, "waiting ticket to follow up", "waiting tickets to follow up"),
       ...many(n.noEstimate, "ticket with no estimate", "tickets with no estimate"),
       ...many(n.unread, "unread notification", "unread notifications"),
     ],
-    late: (n.standup && n.standupLate) || n.overdue > 0 || (n.checklist && n.checklistToday),
+    late:
+      (n.standup && n.standupLate) || n.overdue > 0 || (n.checklist && n.checklistToday !== null),
   };
 }

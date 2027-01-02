@@ -17,6 +17,11 @@ import { usePrep } from "./usePrep.js";
 export function GetReadyPage({ group, active }: { group: string; active: boolean }) {
   const today = localToday();
   const { prep, error, tick } = usePrep(group, today, active);
+  // The page stays mounted while you're elsewhere: each visit starts with the card open (#605).
+  const [visit, setVisit] = useState(0);
+  useEffect(() => {
+    if (active) setVisit((x) => x + 1);
+  }, [active]);
   // Bumped when you say you're ready, so the team's card shows it at once.
   const [said, setSaid] = useState(0);
   const tickPrep = useCallback(
@@ -87,7 +92,13 @@ export function GetReadyPage({ group, active }: { group: string; active: boolean
               then.
             </p>
           )}
-          <PrepCard prep={prep} group={group} today={today} tickPrep={tickPrep} />
+          <PrepCard
+            key={`${prep.ritual.milestone.id}:${prep.ritual.name}:${visit}`}
+            prep={prep}
+            group={group}
+            today={today}
+            tickPrep={tickPrep}
+          />
         </>
       )}
     </section>
