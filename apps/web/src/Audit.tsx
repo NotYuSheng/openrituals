@@ -147,7 +147,7 @@ export function AuditPage({ group }: { group: string }) {
         </h2>
         <p className="text-muted-foreground">
           {data?.lead
-            ? "Every change made in this team through OpenRituals, by people and their agents."
+            ? "Every change made in this team through OpenRituals, by people and their agents. Who wrote or voted on a retro card isn't shown, except your own, and choosing a person or who made a change leaves those entries out."
             : "Every change you and your agents made in this team through OpenRituals. Leads see everyone's."}
         </p>
       </div>
@@ -252,7 +252,14 @@ export function AuditPage({ group }: { group: string }) {
                 <time dateTime={e.at}>{when(e.at)}</time>
               </span>
               <span className="w-40 flex-none font-semibold">
-                {e.username}
+                {e.username ?? (
+                  <span
+                    className="font-normal text-muted-foreground"
+                    title="Retro cards can be anonymous, so the log doesn't say who wrote one"
+                  >
+                    Not shown (retro)
+                  </span>
+                )}
                 {e.agent && (
                   <span className="font-normal text-muted-foreground"> via {e.agent}</span>
                 )}

@@ -16,9 +16,14 @@ export const AuditEntrySchema = z
   .object({
     id: z.string(),
     at: z.iso.datetime({ offset: true }),
-    username: z.string().meta({ example: "sam" }),
-    via: AuditViaSchema.meta({
-      description: "A browser sign-in, an OpenRituals token, or a GitLab token",
+    username: z.string().nullable().meta({
+      description:
+        "Who made it; null on others' retro card writes (#593), so no card can be matched to its writer",
+      example: "sam",
+    }),
+    via: AuditViaSchema.nullable().meta({
+      description:
+        "A browser sign-in, an OpenRituals token, or a GitLab token; null where the username is",
     }),
     agent: z
       .string()
@@ -62,6 +67,22 @@ export const AuditResponseSchema = z
   })
   .meta({ id: "AuditResponse" });
 export type AuditResponse = z.infer<typeof AuditResponseSchema>;
+
+/**
+ * Writes about a retro's cards (#593): adding, changing, removing or voting on one, and asking
+ * the model about your own. Cards can be anonymous, and come back in the order they were added,
+ * so the log never says to anyone else who made one: a name and a time would be enough. Nor who
+ * ticked "retro notes written", often a moment after their last card. Both patterns are read by
+ * Postgres too.
+ */
+export const RETRO_CARD_WRITE =
+  "^/api/v1/(retros/[^/]+/cards(/[\\s\\S]*)?|assist/retro/(card|notes))$";
+export const RETRO_NOTES_TICK = "^prep retro-notes ";
+
+const retroCardWrite = new RegExp(RETRO_CARD_WRITE);
+const retroNotesTick = new RegExp(RETRO_NOTES_TICK);
+export const isRetroCardWrite = (e: { path: string; detail: string | null }) =>
+  retroCardWrite.test(e.path) || retroNotesTick.test(e.detail ?? "");
 
 /** Days entries are kept by default. */
 export const AUDIT_RETENTION_DAYS = 365;

@@ -6,6 +6,9 @@ import {
   AuditResponseSchema,
   type AuditVia,
   auditCsv,
+  isRetroCardWrite,
+  RETRO_CARD_WRITE,
+  RETRO_NOTES_TICK,
 } from "@openrituals/shared";
 import { createMiddleware } from "hono/factory";
 import type { Sql } from "postgres";
@@ -21,8 +24,14 @@ import { errors, groupParam, plainFail, stored } from "./team/routes.js";
  * signed-in person or their agent, with how it ended. Request bodies are never kept.
  */
 
-export interface StoredAuditEntry extends Omit<AuditEntry, "id"> {
+/** An entry as kept: always with who made it. */
+export interface KeptAuditEntry extends AuditEntry {
   gitlabUserId: number;
+  username: string;
+  via: AuditVia;
+}
+
+export interface StoredAuditEntry extends Omit<KeptAuditEntry, "id"> {
   tokenId: string | null;
 }
 
@@ -34,6 +43,8 @@ export interface AuditFilter {
   username?: string;
   /** agents: only those made with a token; people: only from a browser. */
   made?: "agents" | "people";
+  /** Leave out retro card writes by anyone but this person (#593). */
+  noCardsBut?: number;
   outcome?: AuditOutcome;
   from?: Date;
   to?: Date;
@@ -45,16 +56,20 @@ export interface AuditFilter {
 export interface AuditStore {
   add(e: StoredAuditEntry): Promise<void>;
   /** Newest first, at most `limit`. */
-  list(f: AuditFilter): Promise<AuditEntry[]>;
+  list(f: AuditFilter): Promise<KeptAuditEntry[]>;
   /** Deletes entries older than `before`; returns how many. */
   prune(before: Date): Promise<number>;
-  /** Usernames with entries for a group (any case), for choosing a person (#143). */
+  /**
+   * Usernames with entries for a group (any case), for choosing a person (#143); not those with
+   * only retro card writes, which choosing them wouldn't show (#593).
+   */
   usernames(group: string): Promise<string[]>;
 }
 
 interface AuditRow {
   id: string;
   at: Date;
+  gitlab_user_id: string;
   username: string;
   via: AuditVia;
   agent: string | null;
@@ -67,9 +82,10 @@ interface AuditRow {
   detail: string | null;
 }
 
-const fromRow = (r: AuditRow): AuditEntry => ({
+const fromRow = (r: AuditRow): KeptAuditEntry => ({
   id: String(r.id),
   at: r.at.toISOString(),
+  gitlabUserId: Number(r.gitlab_user_id),
   username: r.username,
   via: r.via,
   agent: r.agent,
@@ -96,7 +112,7 @@ export class PgAuditStore implements AuditStore {
   async list(f: AuditFilter) {
     const sql = this.sql;
     const rows = await sql<AuditRow[]>`
-      select id, at, username, via, agent, group_path, method, path, action, status, outcome,
+      select id, at, gitlab_user_id, username, via, agent, group_path, method, path, action, status, outcome,
         detail
       from audit_log
       where true
@@ -104,6 +120,7 @@ export class PgAuditStore implements AuditStore {
         ${f.group !== undefined ? sql`and lower(group_path) = ${f.group.toLowerCase()}` : sql``}
         ${f.username !== undefined ? sql`and lower(username) = ${f.username.toLowerCase()}` : sql``}
         ${f.made === "agents" ? sql`and via <> 'browser'` : f.made === "people" ? sql`and via = 'browser'` : sql``}
+        ${f.noCardsBut !== undefined ? sql`and (gitlab_user_id = ${f.noCardsBut} or ${this.#notCards()})` : sql``}
         ${f.outcome !== undefined ? sql`and outcome = ${f.outcome}` : sql``}
         ${f.from !== undefined ? sql`and at >= ${f.from}` : sql``}
         ${f.to !== undefined ? sql`and at < ${f.to}` : sql``}
@@ -113,9 +130,14 @@ export class PgAuditStore implements AuditStore {
     return rows.map(fromRow);
   }
 
+  #notCards() {
+    return this.sql`(path !~ ${RETRO_CARD_WRITE} and coalesce(detail, '') !~ ${RETRO_NOTES_TICK})`;
+  }
+
   async usernames(group: string) {
     const rows = await this.sql<{ username: string }[]>`
       select distinct username from audit_log where lower(group_path) = ${group.toLowerCase()}
+        and ${this.#notCards()}
       order by username limit 1000`;
     return rows.map((r) => r.username);
   }
@@ -148,6 +170,7 @@ export class MemoryAuditStore implements AuditStore {
           (f.group === undefined || e.group?.toLowerCase() === f.group.toLowerCase()) &&
           (f.username === undefined || e.username.toLowerCase() === f.username.toLowerCase()) &&
           (f.made === undefined || (f.made === "agents") === (e.via !== "browser")) &&
+          (f.noCardsBut === undefined || e.gitlabUserId === f.noCardsBut || !isRetroCardWrite(e)) &&
           (f.outcome === undefined || e.outcome === f.outcome) &&
           (f.from === undefined || Date.parse(e.at) >= f.from.getTime()) &&
           (f.to === undefined || Date.parse(e.at) < f.to.getTime()) &&
@@ -157,13 +180,17 @@ export class MemoryAuditStore implements AuditStore {
       )
       .sort((a, b) => b.at.localeCompare(a.at) || Number(b.id) - Number(a.id))
       .slice(0, f.limit)
-      .map(({ gitlabUserId: _u, tokenId: _t, ...e }) => e);
+      .map(({ tokenId: _t, ...e }) => e);
   }
 
   async usernames(group: string) {
     const g = group.toLowerCase();
     return [
-      ...new Set(this.#entries.filter((e) => e.group?.toLowerCase() === g).map((e) => e.username)),
+      ...new Set(
+        this.#entries
+          .filter((e) => e.group?.toLowerCase() === g && !isRetroCardWrite(e))
+          .map((e) => e.username),
+      ),
     ].sort();
   }
 
@@ -277,6 +304,13 @@ export function auditWrites(
   });
 }
 
+/** As `reader` may see it (#593): others' retro card writes without who made them. */
+const shownTo = (reader: number, { gitlabUserId, ...e }: KeptAuditEntry): AuditEntry =>
+  // By ID: a username can change hands.
+  isRetroCardWrite(e) && gitlabUserId !== reader
+    ? { ...e, username: null, via: null, agent: null, detail: null }
+    : e;
+
 /** Most entries one answer gives: a page (see `limit`), or CSV for export. */
 const PAGE = 100;
 const MOST = 500;
@@ -372,6 +406,8 @@ export function registerAuditRoutes(
           ...(group !== undefined && { group }),
           ...(lead && q.person && { username: q.person }),
           ...(q.made && { made: q.made }),
+          // Filtering by who or how would name the writer after all.
+          ...(lead && (q.person || q.made) && { noCardsBut: session.gitlabUserId }),
           ...(q.outcome && { outcome: q.outcome }),
           ...(q.from && { from: new Date(q.from) }),
           ...(q.to && { to: new Date(q.to) }),
@@ -380,7 +416,7 @@ export function registerAuditRoutes(
         }),
       );
       const more = entries.length > limit;
-      const shown = entries.slice(0, limit);
+      const shown = entries.slice(0, limit).map((e) => shownTo(session.gitlabUserId, e));
       if (q.format === "csv") {
         const name = `openrituals-audit-${(group ?? session.username).replaceAll("/", "-")}.csv`;
         return c.body(auditCsv(shown), 200, {

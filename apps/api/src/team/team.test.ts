@@ -5928,6 +5928,57 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(bad.body.result.isError).toBe(true);
   });
 
+  it("never says who wrote a retro card in the audit log (#593)", async () => {
+    const { as } = await setup();
+    const G = "group=my-team";
+    const opened = await (
+      await as("jordan").send("POST", `/api/v1/retros?${G}`, {
+        milestone: "gid://gitlab/Milestone/1",
+      })
+    ).json();
+    const cards = `/api/v1/retros/${opened.retro.id}/cards`;
+    for (const who of ["sam", "jordan"])
+      await as(who).send("POST", `${cards}?${G}`, { column: "keep", text: `By ${who}` });
+    const log = async (who: string, q = "") =>
+      (await (await as(who).get(`/api/v1/audit?${G}${q}`)).json()).entries as {
+        path: string;
+        username: string | null;
+        via: string | null;
+      }[];
+    const onCards = async (who: string, q = "") =>
+      (await log(who, q)).filter((e) => e.path === cards).map((e) => [e.username, e.via]);
+    // The lead sees that a card was added, but only their own says by whom.
+    expect(await onCards("jordan")).toEqual([
+      ["jordan", "browser"],
+      [null, null],
+    ]);
+    // Nor by filtering on who, or how.
+    expect(await onCards("jordan", "&person=sam")).toEqual([]);
+    expect(await onCards("jordan", "&made=people")).toEqual([["jordan", "browser"]]);
+    expect(await onCards("sam")).toEqual([["sam", "browser"]]);
+    const csv = await (await as("jordan").get(`/api/v1/audit?${G}&format=csv`)).text();
+    expect(csv).toContain(cards);
+    expect(csv).not.toMatch(/\bsam\b/);
+    // Nor by who says they've written theirs, a moment after.
+    await as("sam").send("PUT", `/api/v1/prep/ticks?${G}&today=2026-11-25`, {
+      milestone: "gid://gitlab/Milestone/1",
+      item: "retro-notes",
+      done: true,
+    });
+    const ticks = async (who: string) =>
+      (await log(who)).filter((e) => e.path === "/api/v1/prep/ticks").map((e) => e.username);
+    expect(await ticks("jordan")).toEqual([null]);
+    expect(await ticks("sam")).toEqual(["sam"]);
+    expect(await log("jordan", "&person=sam")).toEqual([]);
+    expect((await log("sam"))[0]).not.toHaveProperty("gitlabUserId");
+    // Anything else still names its writer.
+    await as("sam").send("PUT", `/api/v1/standups/mine?${G}&date=2026-11-23`, {
+      done: "Docs",
+      next: "More",
+    });
+    expect((await log("jordan", "&person=sam")).map((e) => e.username)).toEqual(["sam"]);
+  });
+
   it("lets an agent add and take back its person's retro cards (#591)", async () => {
     const { app, as, token } = await agentSetup();
     const call = async (tok: string, name: string, args: unknown) => {
