@@ -8417,7 +8417,7 @@
             "items": {
               "$ref": "#/components/schemas/CheckedTicket"
             },
-            "description": "Open tickets in no sprint whose status doesn't fit"
+            "description": "Open tickets in no sprint whose status doesn't fit; none for a closed sprint"
           },
           "truncated": {
             "type": "boolean",

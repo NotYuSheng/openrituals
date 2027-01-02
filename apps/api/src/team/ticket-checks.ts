@@ -45,10 +45,12 @@ export function registerTicketCheckRoutes(
       if (!rules.planning.checkStatuses) {
         return c.json({ checking: false, sprint: [], outside: [], truncated: false }, 200);
       }
-      const [sprint, backlog] = await Promise.all([
-        sprints.sprint(session, team.group.path, q.milestone),
-        sprints.backlog(session, team.group.path),
-      ]);
+      const sprint = await sprints.sprint(session, team.group.path, q.milestone);
+      // What's in no sprint now says nothing about one that's over.
+      const backlog =
+        sprint.data.milestone.state === "active"
+          ? await sprints.backlog(session, team.group.path)
+          : { items: [], truncated: false };
       const check = (items: readonly SprintItem[], inSprint: boolean): CheckedTicket[] =>
         items.flatMap((i) => {
           const advice = stageAdvice(i, rules, inSprint);

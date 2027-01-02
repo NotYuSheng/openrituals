@@ -155,6 +155,7 @@ export function SprintPanel({
   const [sprint, setSprint] = useState<Load<SprintResponse>>({ kind: "idle" });
   const [refreshing, setRefreshing] = useState(false);
   const [rules, setRules] = useState<StageRules>(UNKNOWN_RULES);
+  const rulesOf = useRef("");
   /** Accounts that aren't people (#132): never a person's lane. */
   const [notPeople, setNotPeople] = useState<readonly string[]>([]);
   /** What the team's due dates mean (#533). */
@@ -176,11 +177,15 @@ export function SprintPanel({
 
   // The team's status labels (#23) decide how tickets are coloured and grouped.
   useEffect(() => {
-    if (!group) return;
+    if (!group || !active) return;
     let live = true;
-    setRules(UNKNOWN_RULES);
-    setNotPeople([]);
-    setDueDateMeans("plan");
+    // Read again on coming back, for a change just made in Settings; the same team's stay meanwhile.
+    if (rulesOf.current !== group) {
+      setRules(UNKNOWN_RULES);
+      setNotPeople([]);
+      setDueDateMeans("plan");
+    }
+    rulesOf.current = group;
     fetchParsed(`/api/v1/team-settings?group=${encodeURIComponent(group)}`, (v) =>
       TeamSettingsSchema.parse((v as { settings: unknown }).settings),
     )
@@ -194,7 +199,7 @@ export function SprintPanel({
     return () => {
       live = false;
     };
-  }, [group]);
+  }, [group, active]);
 
   // A link can ask for a sprint (?milestone=, e.g. from the session's review, #236): opened
   // once, then taken out of the address so the person's own choice sticks.

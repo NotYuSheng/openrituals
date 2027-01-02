@@ -3926,7 +3926,16 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(seen.advice[0].problem).toBe("Review, but not in a sprint and nobody assigned");
     // Ready, and not sorted by this team: nothing to say.
     expect(body.outside.some((i: { ref: string }) => i.ref === "my-team/core#7")).toBe(false);
-    for (const i of body.sprint) expect(i.advice.length).toBeGreaterThan(0);
+    expect(
+      body.sprint.map((i: { ref: string; advice: { problem: string }[] }) => [
+        i.ref,
+        i.advice.map((a) => a.problem),
+      ]),
+    ).toEqual([
+      ["my-team/core#1", ["No status"]],
+      ["my-team/core#2", ["No status"]],
+      ["my-team/core#3", ["No status"]],
+    ]);
     await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
       planning: { checkStatuses: false },
     });
