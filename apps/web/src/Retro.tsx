@@ -2100,10 +2100,16 @@ function SprintData({
       aria-labelledby={`${id}-h`}
       className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 id={`${id}-h`} className="text-[15px] font-bold">
-          {sprint} in numbers
-        </h4>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-1 basis-64 flex-col gap-0.5">
+          <h4 id={`${id}-h`} className="text-lg font-bold">
+            What happened in {sprint}
+          </h4>
+          <p className="text-sm text-muted-foreground">
+            Look back at the sprint for ideas, then write a card about what stands out to you.
+            {d.topics.length > 0 && " Open a question below to start a card from it."}
+          </p>
+        </div>
         <div
           role="group"
           aria-label="Whose data"
@@ -2133,7 +2139,6 @@ function SprintData({
           </div>
         ))}
       </dl>
-      <h5 className="text-sm font-bold">Worth talking about</h5>
       {d.topics.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {mine
@@ -2141,15 +2146,19 @@ function SprintData({
             : `Nothing stands out: no ticket far over its estimate${n.added === 0 ? ", nothing added" : ""}, no rough days or blockers in standups.`}
         </p>
       ) : (
-        <ul className="flex flex-col gap-2">
-          {d.topics.map((t) => (
-            <Topic key={t.kind} topic={t} group={group} onStart={onStart} />
-          ))}
-        </ul>
+        <>
+          <h5 className="text-[15px] font-bold">Questions to think about</h5>
+          <ul className="flex flex-col gap-2">
+            {d.topics.map((t) => (
+              <Topic key={t.kind} topic={t} group={group} onStart={onStart} />
+            ))}
+          </ul>
+        </>
       )}
       <p className="text-xs text-muted-foreground">
-        From {sprint}'s tickets in GitLab and the team's standups. Start a card from a question: it
-        opens in the column you pick with <strong>What</strong> filled in.
+        {mine
+          ? `From your tickets in ${sprint} and your standups.`
+          : `From ${sprint}'s tickets in GitLab and the team's standups.`}
       </p>
     </section>
   );
@@ -2178,9 +2187,12 @@ function Topic({
             className="size-4 shrink-0 transition-transform group-open:rotate-90"
           />
           <span className="min-w-0 flex-1 font-semibold">{topic.question}</span>
-          <span className="shrink-0 rounded-full bg-muted px-2 text-xs font-semibold text-ink-2">
-            {topic.total}
-          </span>
+          {/* Health's "more work than days" has no tickets of its own to count (#590 review). */}
+          {topic.total > 0 && (
+            <span className="shrink-0 rounded-full bg-muted px-2 text-xs font-semibold text-ink-2">
+              {topic.total}
+            </span>
+          )}
         </summary>
         <div className="flex flex-col gap-2 border-t border-border px-3 py-2 text-sm">
           <p className="text-ink-2">{topic.fact}.</p>

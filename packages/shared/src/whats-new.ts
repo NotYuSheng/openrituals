@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2027-01-02-retro-what-happened",
+    date: "2027-01-02",
+    title: "What happened in the sprint, for your retro cards",
+    text: "While writing retro cards, the sprint's numbers are now under \"What happened in\" your sprint, with questions to think about. Open a question to see what's behind it and start a card from it.",
+    area: "Retro",
+  },
+  {
     id: "2027-01-02-roadmap-dates-links",
     date: "2027-01-02",
     title: "Readable dates on a long roadmap, and links that keep your view",

@@ -65,11 +65,11 @@ already used still counts) or stop it. Everyone sees the time left. The steps:
    unless the team makes retros anonymous (Settings → Retros & sessions; a lead can change it
    during a retro), and others' cards stay hidden until voting (unless the team shows them while
    writing: Settings → Retros & sessions, #394), so nobody is
-   swayed by what's already there. Under the board, **<sprint> in numbers** (#459) sums the sprint up:
-   planned tickets finished, tickets added after it started (when the sprint's plan is committed:
+   swayed by what's already there. Under the board, **What happened in <sprint>** (#459, #589)
+   sums the sprint up, to give ideas for cards: planned tickets finished, tickets added after it started (when the sprint's plan is committed:
    a plan saved again after committing goes back to draft, and then it isn't shown until it's
-   committed again), tickets carrying over, and days logged of estimated. Then **Worth talking
-   about** asks only about what stands out, each question folded over what's behind it: tickets
+   committed again), tickets carrying over, and days logged of estimated. Then **Questions to
+   think about** asks only about what stands out, each question folded over what's behind it: tickets
    that took at least half as long again as estimated, tickets added during the sprint, the
    unfinished ones, standup days marked amber or red with what the person said would help, and
    blockers raised in standups, and each of Health's warnings with the tickets behind it. In an
