@@ -683,7 +683,15 @@ export function TodayPage({
   // Today's list, kept (hidden) on a later day (#482); that day's heading and guide link are
   // the Standup page's (#499).
   const todo = dashboard && day === today;
-  const prepUrgent = Boolean(extras.prep && prepWarning(extras.prep, today));
+  // Settled when the day's checklist is first read: a tick never moves the card (#619 review).
+  const prepPlace = useRef<{ of: string; first: boolean } | null>(null);
+  if (extras.prep?.ritual) {
+    const { milestone, name } = extras.prep.ritual;
+    const of = [group, today, milestone.id, name].join(":");
+    if (prepPlace.current?.of !== of)
+      prepPlace.current = { of, first: prepWarning(extras.prep, today) !== null };
+  }
+  const prepUrgent = prepPlace.current?.first ?? false;
   const prepCard = todo && extras.prep?.shown && (
     <PrepCard
       key={`${extras.prep.ritual?.milestone.id}:${extras.prep.ritual?.name}`}
@@ -1188,24 +1196,14 @@ function howFar(date: string, today: string): string {
 
 /**
  * When to finish the checklist by (#605): your last working day before the session, or, once
- * that's gone, before the session itself. `now` when that's today.
+ * that's gone, before the session itself.
  */
-export function prepDeadline(
-  prep: Pick<Prep, "ritual" | "lastDay">,
-  today: string,
-): { text: string; day: string; lastDay: boolean; now: boolean } | null {
+export function prepDeadline(prep: Pick<Prep, "ritual" | "lastDay">, today: string): string | null {
   if (!prep.ritual || today > prep.ritual.date) return null;
   // Its last working day, unless that's gone: then the session's own day.
-  const lastDay = Boolean(prep.lastDay && prep.lastDay >= today && today < prep.ritual.date);
+  const lastDay = prep.lastDay && prep.lastDay >= today && today < prep.ritual.date;
   const date = lastDay ? (prep.lastDay as string) : prep.ritual.date;
-  const now = date === today;
-  const day = longDay(date);
-  return {
-    text: `${now ? "Today" : day}, ${lastDay ? "your last working day before it" : "before it starts"}`,
-    day,
-    lastDay,
-    now,
-  };
+  return `${date === today ? "Today" : longDay(date)}, ${lastDay ? "your last working day before it" : "before it starts"}`;
 }
 
 /**
@@ -1268,8 +1266,9 @@ export function PrepCard({
   const total = prep.items.length;
   const done = prep.items.filter((i) => i.done).length;
   const all = done === total;
-  const by = all ? null : prepDeadline(prep, today);
-  const level = prepWarning(prep, today)?.level ?? "early";
+  const by = all || prep.readyAt ? null : prepDeadline(prep, today);
+  const level =
+    today === ritual.date ? "today" : prep.lastDay && today >= prep.lastDay ? "soon" : "early";
   const ByIcon =
     level === "today" ? OctagonAlert : level === "soon" ? TriangleAlert : CalendarClock;
   const tick = async (item: string, value: boolean) => {
@@ -1452,7 +1451,7 @@ export function PrepCard({
                   )}
                 >
                   <ByIcon aria-hidden="true" className="size-5 shrink-0" />
-                  {by.text}
+                  {by}
                 </dd>
               </div>
             )}

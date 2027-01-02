@@ -924,7 +924,8 @@ does a retro held in that session the same day. A session started earlier, to tr
 count. The Session page and the Next line keep to the session until its day has passed.
 While items are left, the Get ready card says when to finish them by (#618): blue from the day
 the checklist shows, yellow on someone's last working day before the session and red on its day
-(#581), when the card also comes first on Today, until everything's done or they say they're ready. A team that shows the checklist only on
+(#581), until everything's done or they say they're ready. On those last days the card also comes
+first on Today; where it is doesn't change as items are ticked. A team that shows the checklist only on
 the day (0 working days before) gets only the red one.
 The suggested items, so anything that can be done alone is done beforehand:
 

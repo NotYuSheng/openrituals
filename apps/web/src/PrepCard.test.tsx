@@ -3,7 +3,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { PrepCard, prepDeadline } from "./Today.js";
 
-const html = (today: string, done = [true, false, false], lastDay = "2027-01-05") =>
+const html = (
+  today: string,
+  done = [true, false, false],
+  lastDay = "2027-01-05",
+  more: { readyAt?: string; shown?: boolean } = {},
+) =>
   renderToStaticMarkup(
     <PrepCard
       tickPrep={async () => undefined}
@@ -19,6 +24,7 @@ const html = (today: string, done = [true, false, false], lastDay = "2027-01-05"
         from: "2026-12-31",
         shown: true,
         lastDay,
+        ...more,
         items: done.map((d, i) => ({
           id: `i${i}`,
           part: "review",
@@ -46,8 +52,13 @@ describe("the deadline on the Get ready card (#581, #618)", () => {
     expect(day).toContain("Today, before it starts");
     expect(day).toContain("bg-danger-soft");
   });
-  it("is gone once everything's done", () => {
+  it("is gone once everything's done or you say you're ready", () => {
     expect(html("2027-01-06", [true])).not.toContain("Finish this by");
+    const ready = { readyAt: "2027-01-05T02:00:00Z" };
+    expect(html("2027-01-06", undefined, undefined, ready)).not.toContain("Finish this by");
+  });
+  it("is yellow on Get ready even before Today shows the checklist", () => {
+    expect(html("2027-01-05", undefined, undefined, { shown: false })).toContain("bg-amber-soft");
   });
 });
 
@@ -57,21 +68,12 @@ describe("when to finish the checklist by (#605)", () => {
     prepDeadline({ ritual, lastDay } as never, today);
 
   it("is your last working day before it, then the session itself", () => {
-    expect(by("2027-01-05", "2027-01-02")).toMatchObject({
-      text: "Tue 5 Jan, your last working day before it",
-      now: false,
-    });
-    expect(by("2027-01-05", "2027-01-05")).toMatchObject({
-      text: "Today, your last working day before it",
-      now: true,
-    });
+    expect(by("2027-01-05", "2027-01-02")).toBe("Tue 5 Jan, your last working day before it");
+    expect(by("2027-01-05", "2027-01-05")).toBe("Today, your last working day before it");
     // Off from now until then: the session is what's left.
-    expect(by("2027-01-04", "2027-01-05")?.text).toBe("Wed 6 Jan, before it starts");
-    expect(by(null, "2027-01-02")?.text).toBe("Wed 6 Jan, before it starts");
-    expect(by("2027-01-05", "2027-01-06")).toMatchObject({
-      text: "Today, before it starts",
-      now: true,
-    });
+    expect(by("2027-01-04", "2027-01-05")).toBe("Wed 6 Jan, before it starts");
+    expect(by(null, "2027-01-02")).toBe("Wed 6 Jan, before it starts");
+    expect(by("2027-01-05", "2027-01-06")).toBe("Today, before it starts");
     expect(by("2027-01-05", "2027-01-07")).toBeNull();
   });
 });

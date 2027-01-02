@@ -134,7 +134,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     id: "2027-01-02-checklist-banner",
     date: "2027-01-02",
     title: "Today warns you when the session is close",
-    text: "If your Get ready checklist isn't done by your last working day before the session, Today shows a yellow banner. On the day, it turns red. It goes once everything's done or you say you're ready.",
+    text: "If your Get ready checklist isn't done by your last working day before the session, it comes first on Today with its deadline in yellow. On the day of the session, it turns red. That ends once everything's done or you say you're ready.",
     area: "Today",
   },
   {
