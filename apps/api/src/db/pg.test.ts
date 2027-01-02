@@ -729,6 +729,18 @@ describe.skipIf(!url)("Postgres", () => {
       (await audit.list({ group: "cards", noCardsBut, limit: 10 })).map((e) => e.path);
     expect(await paths(4)).toEqual(["/api/v1/retros/r1/actions"]);
     expect(await paths(3)).toHaveLength(3);
+    await audit.add(
+      entry("2026-11-22T10:00:00.000Z", {
+        gitlabUserId: 2,
+        username: "alex",
+        group: "cards",
+        path: "/api/v1/prep/ticks",
+        detail: "prep retro-notes ticked",
+      }),
+    );
+    expect(await paths(4)).toHaveLength(1);
+    expect((await audit.list({ group: "cards", limit: 1 }))[0]?.gitlabUserId).toBe(2);
+    expect(await audit.usernames("cards")).toEqual(["sam"]); // only for the action
   });
 
   it("stores people's own standup days per team (#133)", async () => {

@@ -5959,6 +5959,18 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     const csv = await (await as("jordan").get(`/api/v1/audit?${G}&format=csv`)).text();
     expect(csv).toContain(cards);
     expect(csv).not.toMatch(/\bsam\b/);
+    // Nor by who says they've written theirs, a moment after.
+    await as("sam").send("PUT", `/api/v1/prep/ticks?${G}&today=2026-11-25`, {
+      milestone: "gid://gitlab/Milestone/1",
+      item: "retro-notes",
+      done: true,
+    });
+    const ticks = async (who: string) =>
+      (await log(who)).filter((e) => e.path === "/api/v1/prep/ticks").map((e) => e.username);
+    expect(await ticks("jordan")).toEqual([null]);
+    expect(await ticks("sam")).toEqual(["sam"]);
+    expect(await log("jordan", "&person=sam")).toEqual([]);
+    expect((await log("sam"))[0]).not.toHaveProperty("gitlabUserId");
     // Anything else still names its writer.
     await as("sam").send("PUT", `/api/v1/standups/mine?${G}&date=2026-11-23`, {
       done: "Docs",

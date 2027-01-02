@@ -147,7 +147,7 @@ export function AuditPage({ group }: { group: string }) {
         </h2>
         <p className="text-muted-foreground">
           {data?.lead
-            ? "Every change made in this team through OpenRituals, by people and their agents. Who wrote or voted on a retro card isn't shown."
+            ? "Every change made in this team through OpenRituals, by people and their agents. Who wrote or voted on a retro card isn't shown, except your own, and choosing a person or who made a change leaves those entries out."
             : "Every change you and your agents made in this team through OpenRituals. Leads see everyone's."}
         </p>
       </div>
