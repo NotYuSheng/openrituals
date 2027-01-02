@@ -499,7 +499,7 @@ export function TeamConversationPanel({
             // Never under 45% of the window (#612): past that the page or pop-up scrolls instead.
             // Sized apart from its messages, so that least height is all it asks for.
             tall
-              ? "min-h-[max(12rem,45dvh)] flex-1 [contain:size]"
+              ? "min-h-[max(12rem,45dvh)] flex-1 p-1 [contain:size]"
               : "max-h-[45dvh] rounded-lg border border-border p-3 sm:max-h-[min(36rem,60dvh)]",
           )}
         >
@@ -917,7 +917,7 @@ function Message({
             </div>
           </form>
         ) : (
-          <Markdown text={m.text} ctx={ctx} className="max-w-[80ch] text-ink-2" />
+          <Markdown text={m.text} ctx={ctx} className="max-w-[60ch] text-ink-2" />
         )}
         {mode === "reply" && (
           <form

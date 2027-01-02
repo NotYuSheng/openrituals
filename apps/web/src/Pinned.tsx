@@ -1,5 +1,6 @@
 import { reminderExcerpt, type TeamConversation, type TeamMessage } from "@openrituals/shared";
 import { Pin, PinOff } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { IconAction } from "./IconAction.js";
 
 type Person = TeamConversation["people"][number];
@@ -33,8 +34,19 @@ export function PinnedStrip({
       <h4 className="flex min-h-11 items-center gap-1.5 text-sm font-semibold">
         <Pin aria-hidden="true" className="size-4" />
         <span className="sr-only sm:not-sr-only">Pinned ({pinned.length})</span>
+        {/* On a phone too, when there are more than show at once (#613 review). */}
+        {pinned.length > 1 && (
+          <span aria-hidden="true" className="sm:hidden">
+            {pinned.length}
+          </span>
+        )}
       </h4>
-      <ul className="max-h-22 min-w-0 flex-1 overflow-y-auto">
+      <ul
+        className={cn(
+          "relative min-w-0 flex-1 [&_button]:focus-visible:-outline-offset-3",
+          pinned.length > 2 && "max-h-22 overflow-y-auto",
+        )}
+      >
         {pinned.map((m) => {
           const author = personOf(m.author)?.name ?? "Someone who's left";
           const by = m.pinned ? (personOf(m.pinned.by)?.name ?? "someone who's left") : null;
@@ -56,6 +68,7 @@ export function PinnedStrip({
                   icon={PinOff}
                   label={`Unpin ${author}'s message`}
                   hint="Unpin"
+                  hintSide="left"
                   disabled={Boolean(busy)}
                   onClick={() => onUnpin(m)}
                 />

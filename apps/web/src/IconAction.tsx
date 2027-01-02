@@ -11,6 +11,7 @@ export function IconAction({
   icon: Icon,
   label,
   hint,
+  hintSide = "below",
   onClick,
   disabled,
   editFor,
@@ -21,6 +22,8 @@ export function IconAction({
   label: string;
   /** The tooltip, when shorter than the label read by screen readers. */
   hint?: string;
+  /** "left" inside a list that scrolls (#613 review): below, it would be cut off. */
+  hintSide?: "below" | "left";
   onClick?: () => void;
   disabled?: boolean;
   /** "submit" for a form's own action (#277), e.g. adding a retro card. */
@@ -53,7 +56,12 @@ export function IconAction({
       </Button>
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute top-full left-1/2 z-10 mt-1 hidden -translate-x-1/2 rounded-md bg-foreground px-2 py-1 text-xs whitespace-nowrap text-background group-hover:block group-has-[:focus-visible]:block"
+        className={cn(
+          "pointer-events-none absolute z-10 hidden rounded-md bg-foreground px-2 py-1 text-xs whitespace-nowrap text-background group-hover:block group-has-[:focus-visible]:block",
+          hintSide === "left"
+            ? "top-1/2 right-full mr-1 -translate-y-1/2"
+            : "top-full left-1/2 mt-1 -translate-x-1/2",
+        )}
       >
         {hint ?? label}
       </span>
