@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2027-01-02-agent-retro-cards",
+    date: "2027-01-02",
+    title: "Your agent can add retro cards for you",
+    text: "Ask an agent you've connected to OpenRituals to add a retro card, and it goes on the board as yours. It can also read the retro as you see it, and take back a card of yours.",
+    area: "Retro",
+  },
+  {
     id: "2027-01-02-retro-what-happened",
     date: "2027-01-02",
     title: "What happened in the sprint, for your retro cards",

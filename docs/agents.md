@@ -28,8 +28,11 @@ Every instance serves an MCP server at **`/mcp`** (Streamable HTTP). Its tools a
 routes, with input schemas generated from the OpenAPI spec, and each call is made with your
 token, so a tool can do exactly what the token can do: reads (your groups, sprints, sprint
 health with overdue tickets, tickets in review, availability, capacity, standups, calendar,
-next rituals, plans, drafts, notifications) and writes (post a standup, reply to or react to
-one, save or commit a plan, add time off), where writes that reach people or GitLab become drafts by the team's rules.
+next rituals, retros, plans, drafts, notifications) and writes (post a standup, reply to or react
+to one, add a retro card, save or commit a plan, add time off), where writes that reach chat or
+GitLab become drafts by the team's rules. A retro card goes straight onto the board as yours, by
+the same rules as in the app: only while the retro takes cards, and with your name only if you ask for
+it and the retro shows authors.
 
 **Claude Code:**
 
