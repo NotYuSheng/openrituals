@@ -113,10 +113,10 @@ describe("buildGrid", () => {
     expect(alex?.cells[3]).toMatchObject({
       code: "H½",
       available: 0.5,
-      label: "Alex, Thursday 19 November: Off for everyone (Eve (working the morning only))",
+      label: "Alex, Thursday 19 November: Off for everyone (Eve (afternoon off))",
     });
     expect(whoIsOut(d, "2026-11-19").find((x) => x.person.name === "Alex")?.why).toBe(
-      "Off for everyone: Eve (working the morning only)",
+      "Off for everyone: Eve (afternoon off)",
     );
   });
 

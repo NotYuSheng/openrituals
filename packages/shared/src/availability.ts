@@ -453,9 +453,9 @@ export const isEventDayOff = (h: { calendarId: string }) => h.calendarId.startsW
 /** A holiday's name, saying which half is worked when it's a half day (#599). */
 export const holidayTitle = (h: { name: string; off?: HolidayOff }) =>
   h.off === "pm"
-    ? `${h.name} (working the morning only)`
+    ? `${h.name} (afternoon off)`
     : h.off === "am"
-      ? `${h.name} (working the afternoon only)`
+      ? `${h.name} (morning off)`
       : h.name;
 
 export const HolidayCalendarsResponseSchema = z
@@ -587,21 +587,21 @@ export function holidayDates(
 }
 
 /**
- * Holidays as they're named (#600 review): each name once a date, with what the whole date comes
- * to, so one that's a half day here and a whole day in another calendar isn't called half.
+ * Holidays as they're named: each name once a date, with the half that one takes off. What else is
+ * off that day is its own line (#601), so each stays true whatever it's beside; the same name in
+ * two calendars is one holiday, a whole day if either says so (#600 review).
  */
 export function holidaysNamed<T extends { date: string; name: string; off?: HolidayOff }>(
   holidays: readonly T[],
 ): (T & { off: HolidayOff })[] {
-  const dates = holidayDates(holidays);
-  return [
-    ...new Map(
-      holidays.map((h) => [
-        `${h.date}:${h.name}`,
-        { ...h, off: dates.half(h.date) ?? ("all" as const) },
-      ]),
-    ).values(),
-  ];
+  const by = new Map<string, T & { off: HolidayOff }>();
+  for (const h of holidays) {
+    const key = `${h.date}:${h.name}`;
+    const off = h.off ?? "all";
+    const had = by.get(key);
+    by.set(key, { ...h, off: had && had.off !== off ? "all" : off });
+  }
+  return [...by.values()];
 }
 
 /** Named days off in a row as one (#602 review): a week's shutdown is a line, not seven. */

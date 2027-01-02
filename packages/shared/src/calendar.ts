@@ -1,7 +1,6 @@
 import { z } from "zod";
 import {
   type Holiday,
-  holidayDates,
   holidaysNamed,
   holidayTitle,
   isEventDayOff,
@@ -362,10 +361,8 @@ export function buildCalendar(input: CalendarInput): CalendarEvent[] {
   }
 
   const holidayDays = new Map<string, Set<string>>();
-  // An event nobody works during is there as the event, but counts towards what's off that day.
-  const off = holidayDates(input.holidays);
-  for (const x of holidaysNamed(input.holidays.filter((x) => !isEventDayOff(x)))) {
-    const h = { ...x, off: off.half(x.date) ?? ("all" as const) };
+  // An event nobody works during is there as the event.
+  for (const h of holidaysNamed(input.holidays.filter((x) => !isEventDayOff(x)))) {
     if (h.date < from || h.date > to) continue;
     const names = holidayDays.get(h.date) ?? new Set<string>();
     names.add(holidayTitle(h));

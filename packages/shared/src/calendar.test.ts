@@ -152,7 +152,7 @@ describe("buildCalendar", () => {
     ).toBe(true);
   });
 
-  it("counts an event nobody works during in what a holiday leaves of the day (#602 review)", () => {
+  it("shows an event nobody works during once, beside a holiday for the other half (#601)", () => {
     const day = "2026-12-01";
     const events = buildCalendar({
       ...base,
@@ -172,10 +172,10 @@ describe("buildCalendar", () => {
       ],
     });
     const titles = events.filter((e) => e.start === day && /Founders|Offsite/.test(e.title));
-    // The morning and the afternoon make the whole day: nobody works "the afternoon only".
+    // Each says the half it takes, so both stay true together.
     expect(titles.map((e) => [e.kind, e.title]).sort()).toEqual([
       ["event", "Offsite (afternoon, nobody works)"],
-      ["holiday", "Founders"],
+      ["holiday", "Founders (morning off)"],
     ]);
   });
 

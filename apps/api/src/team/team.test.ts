@@ -1264,7 +1264,7 @@ describe("holiday calendars", () => {
       await (await as("sam").get(`/api/v1/calendar?${G}&from=2026-11-25&to=2026-11-26`)).json()
     ).events.filter((e: { kind: string }) => e.kind === "holiday");
     expect(events.map((e: { title: string }) => e.title)).toEqual([
-      "Eve (working the morning only)",
+      "Eve (afternoon off)",
       "Big day",
     ]);
     // Removed one by one, the calendar goes with its last.

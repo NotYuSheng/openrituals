@@ -107,7 +107,7 @@ export interface ChartHoliday {
 
 const HOLIDAY_FILL = "bg-amber-soft";
 
-/** "Thu 24 Dec: Christmas Eve (working the morning only)", each named in words on any screen. */
+/** "Thu 24 Dec: Christmas Eve (afternoon off)", each named in words on any screen. */
 export function HolidayLine({
   holidays,
   shaded = false,
