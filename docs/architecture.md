@@ -190,6 +190,16 @@ from its start to today, and a closed one from its start to its due date, else t
 closed. Open tickets not started yet are listed below the chart. Planning shows no due date and
 leaves GitLab's as it is. A retro action's due date is still a deadline, also on the issue it's filed as.
 
+**Ticket stages and their checks** (`packages/shared/src/stage.ts`). The Roadmap tags each ticket with
+where it is in the team's workflow: Draft (`planning.unsortedLabels`), Backlog (`backlogLabel`), Ready,
+To Do (`todoLabels`), In progress, Review and Done (`statusLabels`), or Closed (`closedLabels`, not needed
+any more), with Blocked and Waiting beside it. `stageAdvice` says what doesn't fit and what to do: a Draft
+or Backlog ticket in a sprint, one being worked on in no sprint or with nobody assigned, two stages at
+once, a closed ticket still labelled as open work, or Done with boxes not ticked (GitLab's own count; ones
+marked `[~]` aren't in it). `GET /api/v1/ticket-checks` gives the same for agents, with open tickets in no
+sprint. It's advice: nothing is written. `checkStatuses` turns it off, `uncheckedLabels` (epic) are left
+out, and `backlogUnassigned` is whether a backlog ticket should have nobody assigned.
+
 **Status labels.** Ticket status (in progress, review, blocked, waiting, done) comes from labels the team
 maps in its settings (`statusLabels`; defaults cover `status::…`, `workflow::…` and plain
 words). GitLab Free has no scoped labels, so a ticket can carry two status labels; Health

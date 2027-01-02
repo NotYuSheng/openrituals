@@ -1,0 +1,171 @@
+import {
+  type CheckedTicket,
+  DEFAULT_TEAM_SETTINGS,
+  type Person,
+  type SprintItem,
+  STAGE_NAMES,
+  type StageRules,
+  stageAdvice,
+  TicketChecksSchema,
+  ticketStage,
+} from "@openrituals/shared";
+import { ChevronRight, TriangleAlert } from "lucide-react";
+import { useEffect, useState } from "react";
+import { cn } from "@/lib/utils";
+import { fetchParsed } from "./api.js";
+import { STATUS_LABEL, sameUser } from "./roadmapLayout.js";
+import { CHIP } from "./roadmapLook.js";
+
+const TAG = "shrink-0 rounded px-1.5 py-px text-[11px] font-semibold whitespace-nowrap";
+
+/** A ticket's status in the team's own workflow, and Blocked or Waiting beside it. */
+export function StageTags({
+  item,
+  rules = DEFAULT_TEAM_SETTINGS,
+}: {
+  item: Pick<SprintItem, "labels" | "state">;
+  rules?: StageRules;
+}) {
+  const { stage, held } = ticketStage(item, rules);
+  const look =
+    stage === "in_progress" || stage === "review" || stage === "done"
+      ? CHIP[stage]
+      : stage === "closed"
+        ? "border border-line-stronger bg-muted text-ink-2"
+        : CHIP.not_started;
+  return (
+    <span className="flex shrink-0 flex-wrap gap-1">
+      {/* Blocked or Waiting alone is the status, to a team that uses it so. */}
+      {(stage || held.length === 0) && (
+        <span className={cn(TAG, look)}>{stage ? STAGE_NAMES[stage] : "No status"}</span>
+      )}
+      {held.map((h) => (
+        <span key={h} className={cn(TAG, CHIP[h])}>
+          {STATUS_LABEL[h]}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** The sprint's tickets whose status doesn't fit, worked out as the API does. */
+export const toFix = (items: readonly SprintItem[], rules: StageRules): CheckedTicket[] =>
+  items.flatMap((i) => {
+    const advice = stageAdvice(i, rules, true);
+    return advice.length ? [{ ...i, stage: ticketStage(i, rules).stage, advice }] : [];
+  });
+
+/** Above the chart: the tickets whose status doesn't fit where they are, and what to do. */
+export function StatusFixes({
+  group,
+  milestone,
+  current,
+  syncedAt,
+  items,
+  rules,
+  only = null,
+}: {
+  group: string;
+  milestone: string;
+  /** Whether the sprint is still open: tickets in no sprint say nothing about a closed one. */
+  current: boolean;
+  /** A refresh from GitLab reads those in no sprint again. */
+  syncedAt: string;
+  items: readonly SprintItem[];
+  rules: StageRules;
+  /** Whose roadmap it is, when it's one person's. */
+  only?: Person | null;
+}) {
+  const on = rules.planning.checkStatuses;
+  const [outside, setOutside] = useState<CheckedTicket[]>([]);
+  useEffect(() => {
+    if (!on || !current) {
+      setOutside([]);
+      return;
+    }
+    let live = true;
+    fetchParsed(`/api/v1/ticket-checks?${new URLSearchParams({ group, milestone })}`, (v) =>
+      TicketChecksSchema.parse(v),
+    )
+      .then((v) => live && setOutside(v.outside))
+      // An extra: the sprint's own are still shown.
+      .catch(() => live && setOutside([]));
+    return () => {
+      live = false;
+    };
+  }, [on, current, group, milestone, syncedAt]);
+
+  if (!on) return null;
+  const theirs = (xs: readonly CheckedTicket[]) =>
+    only ? xs.filter((i) => i.assignees.some((a) => sameUser(a.username, only.username))) : xs;
+  const inSprint = toFix(items, rules);
+  const noSprint = theirs(outside);
+  const n = inSprint.length + noSprint.length;
+  if (n === 0) return null;
+  return (
+    <details className="group/fix rounded-xl border-2 border-warn bg-card">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl px-4 py-2 font-semibold text-warn-ink [&::-webkit-details-marker]:hidden">
+        <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
+        {n === 1 ? "1 ticket's status needs fixing" : `${n} tickets' statuses need fixing`}
+        <ChevronRight
+          className="ml-auto size-4 shrink-0 transition-transform group-open/fix:rotate-90"
+          aria-hidden="true"
+        />
+      </summary>
+      <div className="flex flex-col gap-4 border-t border-border px-4 py-3">
+        <p className="text-sm text-muted-foreground">
+          Change these in GitLab: OpenRituals only points them out.
+        </p>
+        <FixList title="In this sprint" items={inSprint} rules={rules} />
+        <FixList title="Not in a sprint" items={noSprint} rules={rules} />
+      </div>
+    </details>
+  );
+}
+
+function FixList({
+  title,
+  items,
+  rules,
+}: {
+  title: string;
+  items: readonly CheckedTicket[];
+  rules: StageRules;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <section aria-label={title}>
+      <h3 className="font-bold">
+        {title} <span className="font-normal text-muted-foreground">{items.length}</span>
+      </h3>
+      <ul className="divide-y divide-border">
+        {items.map((i) => (
+          <li key={i.ref} className="grid gap-x-6 gap-y-1 py-2 sm:grid-cols-2">
+            <a
+              href={i.webUrl}
+              className="group flex min-h-11 min-w-0 flex-col justify-center gap-0.5 text-foreground no-underline"
+            >
+              <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <span className="font-mono text-xs break-all text-primary group-hover:underline">
+                  {i.ref}
+                </span>
+                <StageTags item={i} rules={rules} />
+              </span>
+              <span>{i.title}</span>
+              <span className="text-xs text-muted-foreground">
+                {i.assignees.map((a) => a.name).join(", ") || "Unassigned"}
+              </span>
+            </a>
+            <ul className="flex flex-col justify-center gap-1 text-sm">
+              {i.advice.map((a) => (
+                <li key={a.problem}>
+                  <span className="font-semibold text-warn-ink">{a.problem}.</span> {a.fix}.
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

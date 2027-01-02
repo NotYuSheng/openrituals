@@ -599,6 +599,11 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
     unsortedLabels: p.unsortedLabels.join(", "),
     blockedLabel: p.blockedLabel ?? "",
     dueDateMeans: p.dueDateMeans,
+    todoLabels: p.todoLabels.join(", "),
+    closedLabels: p.closedLabels.join(", "),
+    checkStatuses: p.checkStatuses,
+    uncheckedLabels: p.uncheckedLabels.join(", "),
+    backlogUnassigned: p.backlogUnassigned,
     readyLabels: ready.labels.join(", "),
     readyNeeds: ready.needs as ReadyCheck[],
     priorityLabels: ready.priorityLabels.join(", "),
@@ -629,6 +634,11 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
               unsortedLabels: splitLabels(draft.unsortedLabels),
               blockedLabel: draft.blockedLabel.trim() || null,
               dueDateMeans: draft.dueDateMeans,
+              todoLabels: splitLabels(draft.todoLabels),
+              closedLabels: splitLabels(draft.closedLabels),
+              checkStatuses: draft.checkStatuses,
+              uncheckedLabels: splitLabels(draft.uncheckedLabels),
+              backlogUnassigned: draft.backlogUnassigned,
             },
             session: {
               ready: {
@@ -812,6 +822,66 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
             />
           )}
         </Field>
+      </Group>
+      <Group
+        title="Status checks"
+        hint="Each ticket on the Roadmap shows its status. The checks point out one that doesn't fit, such as In progress in no sprint, or Done with boxes not ticked, and say what to do. Nothing is changed in GitLab. Draft is the Not sorted yet labels above; the labels for In progress, Review and Done are in Health signals."
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field
+            label="To Do labels (comma-separated)"
+            hint="Planned into a sprint and not started."
+          >
+            {(id, hint) => (
+              <Input
+                id={id}
+                aria-describedby={hint}
+                value={draft.todoLabels}
+                onChange={(e) => set({ todoLabels: e.target.value })}
+              />
+            )}
+          </Field>
+          <Field
+            label="Closed labels (comma-separated)"
+            hint="Not needed any more: obsolete, a duplicate, or carried elsewhere."
+          >
+            {(id, hint) => (
+              <Input
+                id={id}
+                aria-describedby={hint}
+                value={draft.closedLabels}
+                onChange={(e) => set({ closedLabels: e.target.value })}
+              />
+            )}
+          </Field>
+        </div>
+        <Check
+          label="Point out tickets whose status doesn't fit"
+          checked={draft.checkStatuses}
+          onChange={(v) => set({ checkStatuses: v })}
+        />
+        {draft.checkStatuses && (
+          <>
+            <Check
+              label="A ticket in the backlog should have nobody assigned"
+              checked={draft.backlogUnassigned}
+              onChange={(v) => set({ backlogUnassigned: v })}
+            />
+            <Field
+              label="Never check tickets labelled (comma-separated)"
+              hint="For ones that don't follow these steps, such as epics."
+            >
+              {(id, hint) => (
+                <Input
+                  id={id}
+                  aria-describedby={hint}
+                  value={draft.uncheckedLabels}
+                  onChange={(e) => set({ uncheckedLabels: e.target.value })}
+                />
+              )}
+            </Field>
+          </>
+        )}
       </Group>
       <Group
         title="Ready for a sprint"

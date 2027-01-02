@@ -105,6 +105,7 @@ export * from "./retroCard.js";
 export * from "./reviews.js";
 export * from "./session.js";
 export * from "./sprints.js";
+export * from "./stage.js";
 export * from "./standup.js";
 export * from "./status.js";
 export * from "./tokens.js";

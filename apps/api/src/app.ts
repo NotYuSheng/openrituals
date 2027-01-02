@@ -57,6 +57,7 @@ import { type AvailabilityDeps, registerAvailabilityRoutes } from "./team/routes
 import { registerSessionRoutes } from "./team/session.js";
 import { registerStandupRoutes } from "./team/standup.js";
 import { registerTemplateRoutes } from "./team/templates.js";
+import { registerTicketCheckRoutes } from "./team/ticket-checks.js";
 import { registerWaitingRoutes } from "./team/waiting.js";
 import { registerWhatsNewRoutes } from "./whats-new.js";
 
@@ -332,6 +333,7 @@ export function createApp(deps: AppDeps) {
     deps.now,
   );
   registerWaitingRoutes(app, teamDeps, deps.now);
+  registerTicketCheckRoutes(app, teamDeps);
   registerReminderRoutes(app, { availability: deps.availability ?? null }, deps.now);
   registerReviewRoutes(app, {
     availability: deps.availability ?? null,

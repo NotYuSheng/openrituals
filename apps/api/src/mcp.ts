@@ -98,6 +98,12 @@ export const MCP_TOOLS: ToolDef[] = [
     path: "/api/v1/waiting",
     hint: "Your person's open tickets waiting on others, with how long each has been quiet and whether to follow up.",
   },
+  {
+    name: "ticket_checks",
+    method: "get",
+    path: "/api/v1/ticket-checks",
+    hint: "Tickets whose status label doesn't fit where they are, each with what's wrong and what to do. Advice: tell your person, and change GitLab only if they ask.",
+  },
   { name: "sprint_plan", method: "get", path: "/api/v1/plans" },
   { name: "my_drafts", method: "get", path: "/api/v1/drafts" },
   {

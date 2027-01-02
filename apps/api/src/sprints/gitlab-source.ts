@@ -38,6 +38,7 @@ const ITEM = `
     ... on WorkItemWidgetLabels { labels { nodes { title } } }
     ... on WorkItemWidgetTimeTracking { timeEstimate totalTimeSpent }
     ... on WorkItemWidgetMilestone { milestone { id title } }
+    ... on WorkItemWidgetDescription { taskCompletionStatus { count completedCount } }
   }`;
 
 const SPRINT = `query Sprint($group: ID!, $milestone: [String!], $after: String) {
@@ -119,6 +120,7 @@ interface Widget {
   timeEstimate?: number | null;
   totalTimeSpent?: number | null;
   milestone?: { id: string; title?: string } | null;
+  taskCompletionStatus?: { count: number; completedCount: number } | null;
 }
 
 interface WorkItemNode {
@@ -454,6 +456,7 @@ export class GitLabSprintSource {
     const widget = (type: string) => n.widgets.find((w) => w.type === type);
     const dates = widget("START_AND_DUE_DATE");
     const time = widget("TIME_TRACKING");
+    const tasks = widget("DESCRIPTION")?.taskCompletionStatus;
     const projectPath = n.namespace?.fullPath ?? "";
     return {
       ...(n.id && { workItemId: n.id }),
@@ -477,6 +480,7 @@ export class GitLabSprintSource {
       timeEstimate: time?.timeEstimate ?? 0,
       timeSpent: time?.totalTimeSpent ?? 0,
       closedAt: n.closedAt,
+      ...(tasks && { tasks: { done: tasks.completedCount, total: tasks.count } }),
       ...(n.createdAt !== undefined && { createdAt: n.createdAt }),
       ...(n.updatedAt !== undefined && { updatedAt: n.updatedAt }),
     };
