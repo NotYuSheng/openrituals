@@ -69,6 +69,12 @@ import { openingSprint } from "./standupLayout.js";
 import { useCatchUp } from "./sync.js";
 import { useFresh } from "./useFresh.js";
 
+/** Until the team's settings are here (or if they can't be read), no ticket is held to them. */
+const UNKNOWN_RULES: StageRules = {
+  ...DEFAULT_TEAM_SETTINGS,
+  planning: { ...DEFAULT_TEAM_SETTINGS.planning, checkStatuses: false },
+};
+
 type Load<T> =
   | { kind: "idle" }
   | { kind: "loading" }
@@ -148,7 +154,7 @@ export function SprintPanel({
   const [milestone, setMilestone] = useState("");
   const [sprint, setSprint] = useState<Load<SprintResponse>>({ kind: "idle" });
   const [refreshing, setRefreshing] = useState(false);
-  const [rules, setRules] = useState<StageRules>(DEFAULT_TEAM_SETTINGS);
+  const [rules, setRules] = useState<StageRules>(UNKNOWN_RULES);
   /** Accounts that aren't people (#132): never a person's lane. */
   const [notPeople, setNotPeople] = useState<readonly string[]>([]);
   /** What the team's due dates mean (#533). */
@@ -172,7 +178,7 @@ export function SprintPanel({
   useEffect(() => {
     if (!group) return;
     let live = true;
-    setRules(DEFAULT_TEAM_SETTINGS);
+    setRules(UNKNOWN_RULES);
     setNotPeople([]);
     setDueDateMeans("plan");
     fetchParsed(`/api/v1/team-settings?group=${encodeURIComponent(group)}`, (v) =>

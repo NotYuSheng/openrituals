@@ -3923,7 +3923,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(body.checking).toBe(true);
     const seen = body.outside.find((i: { ref: string }) => i.ref === "my-team/core#12");
     expect(seen).toMatchObject({ stage: "review" });
-    expect(seen.advice[0].problem).toBe("Review, but not in a sprint");
+    expect(seen.advice[0].problem).toBe("Review, but not in a sprint and nobody assigned");
     // Ready, and not sorted by this team: nothing to say.
     expect(body.outside.some((i: { ref: string }) => i.ref === "my-team/core#7")).toBe(false);
     for (const i of body.sprint) expect(i.advice.length).toBeGreaterThan(0);

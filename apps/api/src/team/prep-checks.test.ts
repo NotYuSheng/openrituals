@@ -30,6 +30,8 @@ describe("notUpToDate", () => {
     );
     expect(why({})).toBe("no status label: where does it stand?");
     expect(why({ labels: ["doing"], dueDate: day })).toBeNull();
+    // To Do is a status, as on the Roadmap.
+    expect(why({ labels: ["status::To Do"] })).toBeNull();
   });
 
   it("never calls a ticket past due where the due date means finished (#533)", () => {

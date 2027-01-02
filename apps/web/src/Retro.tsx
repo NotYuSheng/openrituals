@@ -229,7 +229,11 @@ export function RetroSection({ group }: { group: string }) {
       <h3 id="retro-h" className="mt-6 text-2xl font-bold">
         Retro
       </h3>
-      <GuideLink ritual="retro" />
+      <div className="flex flex-wrap gap-x-5">
+        <GuideLink ritual="retro" />
+        {/* How the team uses its issues comes up at retros: to open and go through together. */}
+        <GuideLink ritual="issues" />
+      </div>
       <NextRitualLine group={group} kind="retro" version={retros.map((r) => r.id).join()} />
       <div className="my-3 flex flex-wrap items-center gap-3 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
         {retros.length > 0 && (

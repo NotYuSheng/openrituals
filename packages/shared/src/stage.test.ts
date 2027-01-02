@@ -90,8 +90,14 @@ describe("stageAdvice", () => {
 
   it("points out work in no sprint or with nobody on it", () => {
     expect(said(ticket(["status::In Progress"], { assignees: [] }), false)).toEqual([
-      "In progress, but not in a sprint",
-      "In progress, with nobody assigned",
+      "In progress, but not in a sprint and nobody assigned",
+    ]);
+    // One thing to do, that doesn't lead to another warning.
+    expect(stageAdvice(ticket(["status::To Do"], { timeSpent: 60 }), rules(), false)).toEqual([
+      {
+        problem: "To Do in no sprint, but time is logged on it",
+        fix: "Add it to the sprint and change it to In progress, or change it to Backlog and take the assignee off",
+      },
     ]);
     expect(said(ticket(["status::To Do"], { timeSpent: 60 }))).toEqual([
       "To Do, but time is logged on it",
@@ -111,9 +117,8 @@ describe("stageAdvice", () => {
     ]);
     expect(said(ticket([]))).toEqual(["No status"]);
     expect(said(ticket(["blocked"]))).toEqual([]);
-    // Outside a sprint, only for a team that sorts its backlog.
-    expect(said(ticket([]), false)).toEqual(["No status"]);
-    expect(said(ticket([]), false, rules({ backlogLabel: null }))).toEqual([]);
+    // In no sprint, it's only not sorted yet.
+    expect(said(ticket([]), false)).toEqual([]);
     expect(said(ticket(["status::Backlog"], { state: "closed" }))).toEqual([
       "Closed in GitLab, but still Backlog",
     ]);
@@ -122,6 +127,28 @@ describe("stageAdvice", () => {
       "Closed in GitLab, but still Backlog, To Do and Review",
     ]);
     expect(said(ticket(["status::Done"]))).toEqual(["Done, but still open"]);
+  });
+
+  it("speaks of the team's own statuses, and never one it doesn't have", () => {
+    const own = rules({ unsortedLabels: ["status::To Do"], backlogLabel: null });
+    expect(said(ticket(["status::To Do"]), true, own)).toEqual([]);
+    expect(stageAdvice(ticket([]), own, true)[0]?.fix).toBe("Add In progress once it's started");
+    expect(stageAdvice(ticket(["doing"]), own, false)[0]?.fix).toBe(
+      "Add it to the sprint it's being worked on in",
+    );
+    const refine = rules({ backlogLabel: "status::In Refinement" });
+    expect(said(ticket(["status::In Refinement"]), true, refine)).toEqual([
+      "In Refinement, but planned into a sprint",
+    ]);
+  });
+
+  it("checks a ticket that's only Ready once it's in a sprint", () => {
+    const over = { assignees: [], timeSpent: 60 };
+    expect(said(ticket(["ready"], over), false)).toEqual([]);
+    expect(said(ticket(["ready"], over))).toEqual([
+      "Ready, but time is logged on it",
+      "Ready, with nobody assigned",
+    ]);
   });
 
   it("counts boxes left open on ended work", () => {

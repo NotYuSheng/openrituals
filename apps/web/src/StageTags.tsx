@@ -3,16 +3,18 @@ import {
   DEFAULT_TEAM_SETTINGS,
   type Person,
   type SprintItem,
-  STAGE_NAMES,
   type StageRules,
   stageAdvice,
+  stageName,
+  type TicketChecks,
   TicketChecksSchema,
   ticketStage,
 } from "@openrituals/shared";
 import { ChevronRight, TriangleAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { fetchParsed } from "./api.js";
+import { GuideLink } from "./GuideLink.js";
 import { STATUS_LABEL, sameUser } from "./roadmapLayout.js";
 import { CHIP } from "./roadmapLook.js";
 
@@ -37,7 +39,14 @@ export function StageTags({
     <span className="flex shrink-0 flex-wrap gap-1">
       {/* Blocked or Waiting alone is the status, to a team that uses it so. */}
       {(stage || held.length === 0) && (
-        <span className={cn(TAG, look)}>{stage ? STAGE_NAMES[stage] : "No status"}</span>
+        <span className={cn(TAG, look)}>
+          {stage
+            ? stageName(stage, rules)
+            : // Not held to one (or its settings aren't here yet): only what's known.
+              rules.planning.checkStatuses
+              ? "No status"
+              : STATUS_LABEL.not_started}
+        </span>
       )}
       {held.map((h) => (
         <span key={h} className={cn(TAG, CHIP[h])}>
@@ -77,29 +86,33 @@ export function StatusFixes({
   only?: Person | null;
 }) {
   const on = rules.planning.checkStatuses;
-  const [outside, setOutside] = useState<CheckedTicket[]>([]);
+  const [found, setFound] = useState<{ key: string; value: TicketChecks } | null>(null);
+  const last = useRef({ key: "", at: 0 });
+  const key = `${group}\n${milestone}`;
   useEffect(() => {
-    if (!on || !current) {
-      setOutside([]);
-      return;
-    }
-    let live = true;
+    if (!on || !current) return;
+    // The page shows its kept copy, then GitLab's seconds later: one read of these does for both.
+    if (last.current.key === key && Date.now() - last.current.at < 15_000) return;
+    last.current = { key, at: Date.now() };
     fetchParsed(`/api/v1/ticket-checks?${new URLSearchParams({ group, milestone })}`, (v) =>
       TicketChecksSchema.parse(v),
     )
-      .then((v) => live && setOutside(v.outside))
-      // An extra: the sprint's own are still shown.
-      .catch(() => live && setOutside([]));
-    return () => {
-      live = false;
-    };
-  }, [on, current, group, milestone, syncedAt]);
+      // Only for what's still shown.
+      .then((value) => last.current.key === key && setFound({ key, value }))
+      // An extra: the last good answer stays, and the next sync asks again.
+      .catch(() => {
+        if (last.current.key === key) last.current = { key: "", at: 0 };
+      });
+  }, [on, current, key, group, milestone, syncedAt]);
 
   if (!on) return null;
   const theirs = (xs: readonly CheckedTicket[]) =>
     only ? xs.filter((i) => i.assignees.some((a) => sameUser(a.username, only.username))) : xs;
   const inSprint = toFix(items, rules);
-  const noSprint = theirs(outside);
+  const shown = current && found?.key === key ? found.value : null;
+  // One just moved into the sprint is there already.
+  const here = new Set(items.map((i) => i.ref));
+  const noSprint = theirs(shown?.outside ?? []).filter((i) => !here.has(i.ref));
   const n = inSprint.length + noSprint.length;
   if (n === 0) return null;
   return (
@@ -113,11 +126,17 @@ export function StatusFixes({
         />
       </summary>
       <div className="flex flex-col gap-4 border-t border-border px-4 py-3">
-        <p className="text-sm text-muted-foreground">
-          Change these in GitLab: OpenRituals only points them out.
-        </p>
+        <div className="flex flex-wrap items-center gap-x-4 text-sm text-muted-foreground">
+          <p>Change these in GitLab: OpenRituals only points them out.</p>
+          <GuideLink ritual="issues" />
+        </div>
         <FixList title="In this sprint" items={inSprint} rules={rules} />
         <FixList title="Not in a sprint" items={noSprint} rules={rules} />
+        {shown?.truncated && (
+          <p className="text-sm text-warn-ink">
+            There are more tickets in no sprint than were read, so some may be missing here.
+          </p>
+        )}
       </div>
     </details>
   );

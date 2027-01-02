@@ -11,11 +11,12 @@ export const DocsUrlContext = createContext<string>(DOCS_URL);
 export const GitLabUrlContext = createContext<string | null>(null);
 
 const GUIDES = {
-  standup: { page: "standup.html", name: "a standup" },
-  health: { page: "health.html", name: "a sprint health check" },
-  planning: { page: "planning.html", name: "sprint planning" },
-  session: { page: "session.html", name: "a sprint session" },
-  retro: { page: "retro.html", name: "a retro" },
+  standup: { page: "standup.html", text: "How to run a standup" },
+  health: { page: "health.html", text: "How to run a sprint health check" },
+  planning: { page: "planning.html", text: "How to run sprint planning" },
+  session: { page: "session.html", text: "How to run a sprint session" },
+  retro: { page: "retro.html", text: "How to run a retro" },
+  issues: { page: "issues.html", text: "What each issue status means" },
 } as const;
 
 /**
@@ -33,7 +34,7 @@ export function GuideLink({ ritual }: { ritual: keyof typeof GUIDES }) {
       className="inline-flex min-h-11 items-center gap-1.5 self-start text-sm text-primary underline underline-offset-2"
     >
       <BookOpen className="size-4" aria-hidden="true" />
-      How to run {g.name}
+      {g.text}
       <span className="sr-only"> (opens the guide in a new tab)</span>
     </a>
   );

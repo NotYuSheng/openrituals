@@ -50,6 +50,41 @@ export interface StageRules {
   members: { notPeople: readonly string[] };
 }
 
+/** "status::In Refinement" → "In Refinement". */
+const lastPart = (label: string) => label.split("::").at(-1)?.trim() || label;
+
+/**
+ * A stage in the team's words: what comes before a sprint is called what the team's label says
+ * (New, In Refinement), the rest by its usual name.
+ */
+export function stageName(stage: TicketStage, rules: StageRules): string {
+  const { unsortedLabels, backlogLabel } = rules.planning;
+  if (stage === "draft" && unsortedLabels[0]) return lastPart(unsortedLabels[0]);
+  if (stage === "backlog" && backlogLabel) return lastPart(backlogLabel);
+  return STAGE_NAMES[stage];
+}
+
+/** The part that says which label is which stage. */
+export type StageLabels = Pick<StageRules, "statusLabels" | "planning" | "session">;
+
+/** Labels already used for another stage than To Do and Closed, which have default labels. */
+const takenLabels = (rules: StageLabels) =>
+  new Set(
+    [
+      ...rules.planning.unsortedLabels,
+      ...(rules.planning.backlogLabel ? [rules.planning.backlogLabel] : []),
+      ...rules.session.ready.labels,
+      ...Object.values(rules.statusLabels).flat(),
+    ].map((l) => l.toLowerCase()),
+  );
+
+/** Whether the team has a To Do of its own: not one it uses for something else. */
+const hasTodo = (rules: StageRules) => {
+  const taken = takenLabels(rules);
+  const { todoLabels } = rules.planning;
+  return todoLabels.length > 0 && !todoLabels.some((l) => taken.has(l.toLowerCase()));
+};
+
 type Labelled = Pick<z.infer<typeof SprintItemSchema>, "labels">;
 
 /**
@@ -57,17 +92,10 @@ type Labelled = Pick<z.infer<typeof SprintItemSchema>, "labels">;
  * one the team already uses for another stage keeps that meaning. Ready counts only alone: it's
  * added on top of the others.
  */
-export function ticketStages(item: Labelled, rules: StageRules): TicketStage[] {
+export function ticketStages(item: Labelled, rules: StageLabels): TicketStage[] {
   const mine = new Set(item.labels.map((l) => l.toLowerCase()));
   const { planning, statusLabels } = rules;
-  const taken = new Set(
-    [
-      ...planning.unsortedLabels,
-      ...(planning.backlogLabel ? [planning.backlogLabel] : []),
-      ...rules.session.ready.labels,
-      ...Object.values(statusLabels).flat(),
-    ].map((l) => l.toLowerCase()),
-  );
+  const taken = takenLabels(rules);
   const has = (labels: readonly string[]) => labels.some((l) => mine.has(l.toLowerCase()));
   const free = (labels: readonly string[]) =>
     has(labels.filter((l) => !taken.has(l.toLowerCase())));
@@ -122,7 +150,7 @@ export function stageAdvice(
   if (item.labels.some((l) => unchecked.has(l.toLowerCase()))) return [];
 
   const stages = ticketStages(item, rules);
-  const name = (s: TicketStage) => STAGE_NAMES[s];
+  const name = (s: TicketStage) => stageName(s, rules);
   const ended = stages.find((s) => s === "done" || s === "closed");
   const openBoxes = item.tasks ? item.tasks.total - item.tasks.done : 0;
   const boxes: StageAdvice[] =
@@ -170,58 +198,71 @@ export function stageAdvice(
   const unassigned = (s: TicketStage): StageAdvice[] =>
     assigned ? [] : [{ problem: `${name(s)}, with nobody assigned`, fix: "Assign it" }];
 
+  // Out of the sprint: to the backlog, if the team has a label for it.
+  const backlog = planning.backlogLabel
+    ? `, or change it to ${name("backlog")}${assigned && planning.backlogUnassigned ? " and take the assignee off" : ""}`
+    : "";
+  const capital = (t: string) => `${t.charAt(0).toUpperCase()}${t.slice(1)}`;
+
   switch (stage) {
     case undefined: {
-      // Blocked or waiting alone is a status to many teams.
-      const held = labelledStatuses(item, rules.statusLabels).length > 0;
-      if (held || !(inSprint || planning.backlogLabel)) return [];
+      // Blocked or waiting alone is a status to many teams; in no sprint, it's only not sorted yet.
+      if (!inSprint || labelledStatuses(item, rules.statusLabels).length > 0) return [];
+      const start = hasTodo(rules) ? "Add To Do, or In progress" : "Add In progress";
       return [
         {
           problem: "No status",
-          fix: !inSprint
-            ? "Add Draft, or Backlog if it's refined"
-            : logged
-              ? "Add In progress: time is logged on it"
-              : "Add To Do, or In progress if it's been started",
+          fix: logged
+            ? "Add In progress: time is logged on it"
+            : `${start} ${hasTodo(rules) ? "if it's been started" : "once it's started"}`,
         },
       ];
     }
     case "draft":
     case "backlog":
       if (inSprint) {
-        const then = logged
-          ? "change it to In progress: time is logged on it"
-          : "change it to To Do";
-        const first = [
-          ...(stage === "draft" ? ["refine it"] : []),
+        // No To Do: a team leaves these on until the work starts.
+        if (!logged && !hasTodo(rules)) return unassigned(stage);
+        const steps = [
+          ...(stage === "draft" && !logged ? ["refine it"] : []),
           ...(assigned ? [] : ["assign it"]),
+          logged ? "change it to In progress: time is logged on it" : "change it to To Do",
         ];
-        const fix = [...first, then].join(", then ");
         return [
           {
             problem: `${name(stage)}, but planned into a sprint`,
-            fix: `${fix.charAt(0).toUpperCase()}${fix.slice(1)}. Or take it out of the sprint`,
+            fix: `${capital(steps.join(", then "))}. Or take it out of the sprint`,
           },
         ];
       }
       return stage === "backlog" && assigned && planning.backlogUnassigned
         ? [
             {
-              problem: "Backlog, but already assigned",
+              problem: `${name(stage)}, but already assigned`,
               fix: "Take the assignee off until it's planned into a sprint",
             },
           ]
         : [];
-    case "todo":
+    case "ready":
+      if (!inSprint) return [];
       return [
-        ...(inSprint
-          ? []
-          : [
-              {
-                problem: "To Do, but not in a sprint",
-                fix: "Plan it into a sprint, or change it to Backlog",
-              },
-            ]),
+        ...(logged
+          ? [{ problem: "Ready, but time is logged on it", fix: "Change it to In progress" }]
+          : []),
+        ...unassigned(stage),
+      ];
+    case "todo":
+      if (!inSprint) {
+        return [
+          logged
+            ? {
+                problem: "To Do in no sprint, but time is logged on it",
+                fix: `Add it to the sprint and change it to In progress${backlog}`,
+              }
+            : { problem: "To Do, but not in a sprint", fix: `Plan it into a sprint${backlog}` },
+        ];
+      }
+      return [
         ...(logged
           ? [{ problem: "To Do, but time is logged on it", fix: "Change it to In progress" }]
           : []),
@@ -229,17 +270,15 @@ export function stageAdvice(
       ];
     case "in_progress":
     case "review":
-      return [
-        ...(inSprint
-          ? []
-          : [
-              {
-                problem: `${name(stage)}, but not in a sprint`,
-                fix: "Add it to the sprint it's being worked on in, or change it to Backlog",
-              },
-            ]),
-        ...unassigned(stage),
-      ];
+      if (!inSprint) {
+        return [
+          {
+            problem: `${name(stage)}, but not in a sprint${assigned ? "" : " and nobody assigned"}`,
+            fix: `Add it to the sprint it's being worked on in${assigned ? "" : " and assign it"}${backlog}`,
+          },
+        ];
+      }
+      return unassigned(stage);
     case "done":
       return [{ problem: "Done, but still open", fix: "Close it in GitLab" }, ...boxes];
     case "closed":

@@ -27,6 +27,9 @@ export const SortLabelsSchema = z
     blocked: z.string().nullable().meta({ description: "The label moving to Blocked adds" }),
     blockedAll: z.array(z.string()).meta({ description: "Every label meaning blocked (any case)" }),
     unsorted: z.array(z.string()).meta({ description: "Labels meaning not sorted yet" }),
+    todo: z.array(z.string()).default([]).meta({
+      description: "Labels meaning planned and not started: off when it goes back",
+    }),
     sorted: z.array(z.string()).meta({
       description: "Labels meaning it's been sorted already: Ready, and the other status labels",
     }),
@@ -95,14 +98,21 @@ export function sortLabelChange(
     const sortedAlready = own([s.backlog, ...s.sorted]).length > 0;
     return {
       add: s.backlog && !sortedAlready ? [s.backlog] : [],
-      remove: [...blocked, ...own(s.unsorted)],
+      remove: [...new Set([...blocked, ...own([...s.unsorted, ...(s.todo ?? [])])])],
     };
   }
   // Unsorted: off with what sorted it (backlog, Ready, status), on with "not sorted yet".
   const first = s.unsorted[0];
   return {
     add: first && !mine.has(first.toLowerCase()) ? [first] : [],
-    remove: [...blocked, ...own([s.backlog, ...s.sorted])],
+    remove: [
+      ...new Set([
+        ...blocked,
+        ...own([s.backlog, ...s.sorted, ...(s.todo ?? [])]).filter(
+          (l) => l.toLowerCase() !== first?.toLowerCase(),
+        ),
+      ]),
+    ],
   };
 }
 

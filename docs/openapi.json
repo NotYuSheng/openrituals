@@ -4950,6 +4950,14 @@
                 },
                 "description": "Labels meaning not sorted yet"
               },
+              "todo": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": [],
+                "description": "Labels meaning planned and not started: off when it goes back"
+              },
               "sorted": {
                 "type": "array",
                 "items": {
