@@ -104,6 +104,7 @@ import { LastActionAnswers } from "./LastActionAnswers.js";
 import { MARKDOWN_HINT, Markdown, WritePreview } from "./Markdown.js";
 import { NOTIFICATIONS_CHANGED, viewsRecorded } from "./Notifications.js";
 import { openPage, type Page, pageHref, pageOf, SETTINGS_CHANGED } from "./nav.js";
+import { needsYou } from "./needsYou.js";
 import { ReminderOffer, suggestedReminder } from "./Reminders.js";
 import { ReviewsCard } from "./ReviewsCard.js";
 import { localToday } from "./Roadmap.js";
@@ -663,16 +664,18 @@ export function TodayPage({
   );
   // The checklist for the next ritual counts until everything on it is ticked (#204).
   const prepLeft = Boolean(extras.prep?.shown && extras.prep.items.some((i) => !i.done));
-  const left =
-    (prepLeft ? 1 : 0) +
-    (standupState === "due" ? 1 : 0) +
-    asksLeft.length +
-    unreadCount +
-    extras.drafts +
-    overdue.length +
-    noEstimate.length +
-    followUps +
-    toReview;
+  const needs = needsYou({
+    standup: standupState === "due",
+    standupLate: Boolean(late),
+    overdue: overdue.length,
+    asks: asksLeft.length,
+    reviews: toReview,
+    checklist: prepLeft,
+    drafts: extras.drafts,
+    followUps,
+    noEstimate: noEstimate.length,
+    unread: unreadCount,
+  });
   // Today's list, kept (hidden) on a later day (#482); that day's heading and guide link are
   // the Standup page's (#499).
   const todo = dashboard && day === today;
@@ -819,15 +822,7 @@ export function TodayPage({
                 <h3 id="todo-h" className="sr-only">
                   What needs you
                 </h3>
-                <p role="status" className="font-semibold">
-                  {extras.failed
-                    ? "Some of what needs you couldn't be checked just now."
-                    : !extras.loaded
-                      ? "Checking what needs you…"
-                      : left === 0
-                        ? "All clear: nothing needs you right now."
-                        : `${left} ${left === 1 ? "thing needs" : "things need"} you`}
-                </p>
+                <NeedsYouBanner needs={needs} failed={extras.failed} loaded={extras.loaded} />
               </>
             )}
             {todo && extras.prep && <PrepBanner prep={extras.prep} group={group} today={today} />}
@@ -1067,7 +1062,7 @@ export function TodayPage({
                 tickPrep={extras.tickPrep}
               />
             )}
-            {todo && extras.loaded && !extras.failed && left === 0 && (
+            {todo && extras.loaded && !extras.failed && needs.count === 0 && (
               <div className="rounded-xl border border-border bg-card px-4 py-5 text-center">
                 <p className="text-lg font-semibold">All clear</p>
                 <p className="text-muted-foreground">
@@ -1143,6 +1138,58 @@ const PREP_PAGE: Record<PrepLink, { page: Page; name: string }> = {
   planning: { page: "planning", name: "Planning" },
   session: { page: "session", name: "the sprint session" },
 };
+
+/**
+ * What needs you, at the top of Today (#603): amber, or red when some of it is late, with the
+ * icon and the words saying so too. Nothing to do, checking and a failed check are quiet. One
+ * status region throughout, so screen readers hear it change.
+ */
+function NeedsYouBanner({
+  needs,
+  failed,
+  loaded,
+}: {
+  needs: ReturnType<typeof needsYou>;
+  failed: boolean;
+  loaded: boolean;
+}) {
+  const { count, parts, late } = needs;
+  const alert = loaded && !failed && count > 0;
+  const clear = loaded && !failed && count === 0;
+  const Icon = !alert ? (clear ? Check : Info) : late ? OctagonAlert : TriangleAlert;
+  return (
+    <div
+      role="status"
+      className={cn(
+        "flex items-center gap-3 rounded-xl px-4",
+        alert
+          ? cn(
+              "border-2 border-l-8 py-4",
+              late
+                ? "border-warn bg-danger-soft text-warn-ink"
+                : "border-amber bg-amber-soft text-amber-ink",
+            )
+          : clear
+            ? "bg-ok-soft py-3 text-ok-ink"
+            : "border border-border bg-card py-3",
+      )}
+    >
+      <Icon aria-hidden="true" className={cn("shrink-0", alert ? "size-8" : "size-5")} />
+      <div className="min-w-0">
+        <p className={alert ? "text-xl font-bold" : "font-semibold"}>
+          {failed
+            ? "Some of what needs you couldn't be checked just now."
+            : !loaded
+              ? "Checking what needs you…"
+              : clear
+                ? "All clear: nothing needs you right now."
+                : `${count} ${count === 1 ? "thing needs" : "things need"} you`}
+        </p>
+        {alert && <p>{parts.join(" · ")}</p>}
+      </div>
+    </div>
+  );
+}
 
 /**
  * The session is close and your checklist isn't done (#581): yellow on your last working day
