@@ -26,6 +26,13 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     area: "Roadmap",
   },
   {
+    id: "2027-01-02-quoted-replies",
+    date: "2027-01-02",
+    title: "Replies in the team conversation work like Telegram",
+    text: "Press Reply and write in the box at the bottom. Your answer arrives as the newest message, showing what it answers; press that to go to it. Messages are now all in the order they were written.",
+    area: "Team conversation",
+  },
+  {
     id: "2027-01-02-no-footer",
     date: "2027-01-02",
     title: "No more line at the bottom of every page",

@@ -10581,7 +10581,15 @@
               "string",
               "null"
             ],
-            "description": "The message it answers; null for one to the team. The message may since have been deleted"
+            "description": "The first message of the thread it answers in; null for one to the team. `quotes` says exactly which it answers"
+          },
+          "quotes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Exactly which message it answers, which may itself be an answer; null when it answers none. Kept when that one is deleted: then no message has this ID"
           },
           "reactions": {
             "type": "array",
@@ -12406,6 +12414,14 @@
             },
             "description": "Oldest first"
           },
+          "quoted": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeamMessage"
+            },
+            "default": [],
+            "description": "With `by=message`: the messages answered by these that aren't among them"
+          },
           "start": {
             "type": [
               "string",
@@ -12504,7 +12520,7 @@
             ],
             "format": "uuid",
             "default": null,
-            "description": "The message it answers (one level: an answer to an answer answers the first)"
+            "description": "The message it answers. Threads have one level: an answer to an answer is in the first's thread, and `quotes` keeps which it answers"
           }
         },
         "required": [
@@ -28457,11 +28473,26 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 100,
-              "description": "At most this many messages to the team, the newest, each with all its answers (#538); without, all of them"
+              "description": "At most this many, the newest (#538): messages to the team, each with all its answers, or single messages (`by`); without, all of them"
             },
             "required": false,
-            "description": "At most this many messages to the team, the newest, each with all its answers (#538); without, all of them",
+            "description": "At most this many, the newest (#538): messages to the team, each with all its answers, or single messages (`by`); without, all of them",
             "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "thread",
+                "message"
+              ],
+              "default": "thread",
+              "description": "What a page counts: threads, each with all its answers, or single messages in the order written, answers too (#623)"
+            },
+            "required": false,
+            "description": "What a page counts: threads, each with all its answers, or single messages in the order written, answers too (#623)",
+            "name": "by",
             "in": "query"
           },
           {

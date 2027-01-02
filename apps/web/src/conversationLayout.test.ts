@@ -1,6 +1,6 @@
 import type { TeamConversation, TeamMessage } from "@openrituals/shared";
 import { describe, expect, it } from "vitest";
-import { foldAnswers, newestOf, othersSince, withOlder } from "./conversationLayout.js";
+import { newestOf, othersSince, quoteOf, withOlder } from "./conversationLayout.js";
 
 const m = (id: string, minute: number, author = 2): TeamMessage => ({
   id,
@@ -8,6 +8,7 @@ const m = (id: string, minute: number, author = 2): TeamMessage => ({
   milestone: null,
   text: id,
   replyTo: null,
+  quotes: null,
   reactions: [],
   createdAt: `2026-11-23T09:${String(minute).padStart(2, "0")}:00.000Z`,
   editedAt: null,
@@ -23,6 +24,7 @@ const page = (over: Partial<TeamConversation>): TeamConversation => ({
   group: { id: 5, path: "my-team", name: "My team" },
   milestone: null,
   messages: [],
+  quoted: [],
   start: null,
   hasOlder: false,
   pinned: [],
@@ -33,9 +35,13 @@ const page = (over: Partial<TeamConversation>): TeamConversation => ({
 });
 
 describe("the team conversation's layout (#538)", () => {
-  it("folds a long thread's earlier answers, never just one", () => {
-    expect(foldAnswers([1, 2, 3, 4])).toEqual({ folded: [], shown: [1, 2, 3, 4] });
-    expect(foldAnswers([1, 2, 3, 4, 5])).toEqual({ folded: [1, 2], shown: [3, 4, 5] });
+  it("finds what an answer quotes, here or further back, or says it's gone (#623)", () => {
+    const [a, b] = [m("a", 1), m("b", 2)];
+    const data = page({ messages: [a], quoted: [b] });
+    expect(quoteOf({ quotes: "a", replyTo: "a" }, data)).toBe(a);
+    expect(quoteOf({ quotes: "b", replyTo: "a" }, data)).toBe(b);
+    expect(quoteOf({ quotes: null, replyTo: "a" }, data)).toBe("gone");
+    expect(quoteOf({ quotes: null, replyTo: null }, data)).toBeNull();
   });
 
   it("puts an older page before what's loaded, each message and person once", () => {
