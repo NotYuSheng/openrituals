@@ -5813,6 +5813,91 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(bad.body.result.isError).toBe(true);
   });
 
+  it("lets an agent add and take back its person's retro cards (#591)", async () => {
+    const { app, as, token } = await agentSetup();
+    const call = async (tok: string, name: string, args: unknown) => {
+      const res = await app.request("/mcp", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${tok}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+      });
+      const { result } = (await res.json()) as Record<string, any>;
+      return { error: result.isError as boolean, text: result.content[0].text as string };
+    };
+    const group = "my-team";
+    const opened = await (
+      await as("jordan").send("POST", "/api/v1/retros?group=my-team", {
+        milestone: "gid://gitlab/Milestone/1",
+      })
+    ).json();
+    const id = opened.retro.id as string;
+    const sams = await as("sam").send("POST", `/api/v1/retros/${id}/cards?group=my-team`, {
+      column: "keep",
+      text: "Sam's own, still hidden",
+    });
+    expect(sams.status).toBe(200);
+    const body = { column: "change", text: "What: Reviews waited\nNow what: Review daily" };
+
+    // Reading is all a read-only token does.
+    const reader = await token(["read"]);
+    expect((await call(reader, "list_retros", { group })).text).toContain(id);
+    expect((await call(reader, "add_retro_card", { group, id, body })).error).toBe(true);
+    const samsId = (await sams.json()).cards[0].id as string;
+    expect((await call(reader, "remove_retro_card", { group, id, cardId: samsId })).error).toBe(
+      true,
+    );
+
+    const tok = await token(["write:drafts"]);
+    const added = await call(tok, "add_retro_card", { group, id, body });
+    expect(added.error).toBe(false);
+    // On the board as the token's person, and nobody else's hidden card is shown.
+    const seen = await call(tok, "get_retro", { group, id });
+    expect(seen.text).toContain("Reviews waited");
+    expect(seen.text).not.toContain("still hidden");
+    const mine = (await (await as("jordan").get(`/api/v1/retros/${id}?group=my-team`)).json())
+      .cards as { id: string; text: string; mine: boolean }[];
+    const card = mine.find((c) => c.text === body.text);
+    expect(card?.mine).toBe(true);
+    // Nor can it take back somebody else's.
+    expect((await call(tok, "remove_retro_card", { group, id, cardId: samsId })).error).toBe(true);
+
+    const removed = await call(tok, "remove_retro_card", { group, id, cardId: card?.id });
+    expect(removed.error).toBe(false);
+    expect((await call(tok, "get_retro", { group, id })).text).not.toContain("Reviews waited");
+
+    // A name only when asked for, and only where the retro shows authors.
+    const authorOf = async (hideAuthors: boolean, named: boolean) => {
+      await as("jordan").send("PATCH", `/api/v1/retros/${id}?group=my-team`, { hideAuthors });
+      const text = `Named ${named}, hidden ${hideAuthors}`;
+      await call(tok, "add_retro_card", { group, id, body: { ...body, text, named } });
+      // As a teammate sees it, with authors shown again.
+      await as("jordan").send("PATCH", `/api/v1/retros/${id}?group=my-team`, {
+        hideAuthors: false,
+        cardsWhileWriting: "shown",
+      });
+      const { cards } = await (await as("sam").get(`/api/v1/retros/${id}?group=my-team`)).json();
+      const found = cards.find((c: { text: string }) => c.text === text);
+      expect(found).toBeTruthy();
+      return found.author as string | null;
+    };
+    expect(await authorOf(false, true)).toMatch(/^Jordan/);
+    expect(await authorOf(false, false)).toBeNull();
+    expect(await authorOf(true, true)).toBeNull();
+
+    // Once the retro is finished, no more cards.
+    await as("jordan").send("PATCH", `/api/v1/retros/${id}?group=my-team`, { phase: "done" });
+    expect((await call(tok, "add_retro_card", { group, id, body })).error).toBe(true);
+  });
+
   it("keeps a token away from feeds, and the integrations answer honest", async () => {
     const { app, token } = await agentSetup();
     const writer = await token(["write:direct"]);
