@@ -6,10 +6,10 @@ import {
   plannedDue,
   type Sprint,
   type SprintItem,
+  type StageRules,
   type Standup,
   StandupHistorySchema,
   StandupReferencesSchema,
-  type StatusLabels,
   taggedTickets,
   tagWords,
 } from "@openrituals/shared";
@@ -21,13 +21,22 @@ import { Markdown } from "./Markdown.js";
 import { type PersonDay, personDays, type ToCome, toComeFor } from "./personDaysLayout.js";
 import { localToday } from "./Roadmap.js";
 import { shortDate } from "./roadmapLayout.js";
+import { StageTags } from "./StageTags.js";
 import { dayText } from "./StandupHistory.js";
 import { LinkedText, refContext } from "./StandupRefs.js";
 import { UpdateLink } from "./StandupUpdate.js";
 import { ticketRefChoices } from "./useTicketChoices.js";
 
 /** A ticket as one 44 px link, with its dates if it has any. */
-function TicketLink({ item, means }: { item: SprintItem; means: DueDateMeans }) {
+function TicketLink({
+  item,
+  means,
+  rules,
+}: {
+  item: SprintItem;
+  means: DueDateMeans;
+  rules: StageRules | undefined;
+}) {
   // Where the due date means finished (#533), it's no deadline.
   const due = plannedDue(item, means);
   const dates = [
@@ -39,8 +48,11 @@ function TicketLink({ item, means }: { item: SprintItem; means: DueDateMeans }) 
       href={item.webUrl}
       className="group flex min-h-11 min-w-0 flex-col justify-center py-1 text-foreground no-underline"
     >
-      <span className="font-mono text-xs break-all text-primary group-hover:underline">
-        {item.ref}
+      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <span className="font-mono text-xs break-all text-primary group-hover:underline">
+          {item.ref}
+        </span>
+        <StageTags item={item} {...(rules && { rules })} />
       </span>
       <span>{item.title}</span>
       {dates.length > 0 && (
@@ -55,7 +67,9 @@ export function StillToCome({
   groups,
   dueDateMeans,
   only = null,
+  rules,
 }: {
+  rules?: StageRules;
   groups: readonly ToCome[];
   /** Whose roadmap it is, when it's one person's (#585). */
   only?: Person | null;
@@ -97,7 +111,7 @@ export function StillToCome({
               <ul className="flex flex-col divide-y divide-border">
                 {g.items.map((i) => (
                   <li key={i.ref}>
-                    <TicketLink item={i} means={dueDateMeans} />
+                    <TicketLink item={i} means={dueDateMeans} rules={rules} />
                   </li>
                 ))}
               </ul>
@@ -116,14 +130,14 @@ export function PersonDaysDialog({
   group,
   sprint,
   person,
-  statusLabels,
+  rules,
   dueDateMeans,
   onClose,
 }: {
   group: string;
   sprint: Sprint;
   person: Person;
-  statusLabels: StatusLabels;
+  rules: StageRules;
   dueDateMeans: DueDateMeans;
   onClose: () => void;
 }) {
@@ -176,7 +190,7 @@ export function PersonDaysDialog({
     return () => window.removeEventListener("popstate", gone);
   }, []);
 
-  const todo = toComeFor(sprint.items, person.username, statusLabels);
+  const todo = toComeFor(sprint.items, person.username, rules.statusLabels);
   const tooLong =
     startDate && dueDate && Date.parse(dueDate) - Date.parse(startDate) >= MAX_RANGE_DAYS * 864e5;
   const ctx = (e: Standup) =>
@@ -216,7 +230,7 @@ export function PersonDaysDialog({
               <ul className="flex flex-col divide-y divide-border">
                 {todo.map((i) => (
                   <li key={i.ref}>
-                    <TicketLink item={i} means={dueDateMeans} />
+                    <TicketLink item={i} means={dueDateMeans} rules={rules} />
                   </li>
                 ))}
               </ul>

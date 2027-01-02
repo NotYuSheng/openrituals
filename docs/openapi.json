@@ -867,6 +867,22 @@
             ],
             "format": "date-time"
           },
+          "tasks": {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "done",
+              "total"
+            ],
+            "description": "The boxes in its description, as GitLab counts them: ones marked [~] don't count (absent in data cached before they were read)"
+          },
           "createdAt": {
             "type": [
               "string",
@@ -2315,6 +2331,68 @@
           },
           "dueDateMeans": {
             "$ref": "#/components/schemas/DueDateMeans"
+          },
+          "todoLabels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "maxItems": 20,
+            "default": [
+              "status::to do",
+              "status::todo",
+              "workflow::to do",
+              "to do"
+            ],
+            "description": "Labels meaning planned into a sprint and not started; one already used for another status keeps that meaning",
+            "example": [
+              "status::To Do"
+            ]
+          },
+          "closedLabels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "maxItems": 20,
+            "default": [
+              "status::closed",
+              "workflow::closed"
+            ],
+            "description": "Labels meaning not needed any more (obsolete, a duplicate, carried elsewhere); one already used for another status keeps that meaning",
+            "example": [
+              "status::Closed"
+            ]
+          },
+          "checkStatuses": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether the Roadmap says which tickets' status doesn't fit where they are (in a sprint or not, assigned, open or closed), and what to do"
+          },
+          "uncheckedLabels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "maxItems": 20,
+            "default": [
+              "epic"
+            ],
+            "description": "Tickets with one of these labels are never checked",
+            "example": [
+              "epic"
+            ]
+          },
+          "backlogUnassigned": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether a ticket in the backlog should have nobody assigned"
           }
         },
         "default": {
@@ -2324,7 +2402,22 @@
           "backlogLabel": null,
           "unsortedLabels": [],
           "blockedLabel": null,
-          "dueDateMeans": "plan"
+          "dueDateMeans": "plan",
+          "todoLabels": [
+            "status::to do",
+            "status::todo",
+            "workflow::to do",
+            "to do"
+          ],
+          "closedLabels": [
+            "status::closed",
+            "workflow::closed"
+          ],
+          "checkStatuses": true,
+          "uncheckedLabels": [
+            "epic"
+          ],
+          "backlogUnassigned": true
         }
       },
       "DueDateMeans": {
@@ -4184,6 +4277,53 @@
               },
               "dueDateMeans": {
                 "$ref": "#/components/schemas/DueDateMeans"
+              },
+              "todoLabels": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "maxItems": 20,
+                "description": "Labels meaning planned into a sprint and not started; one already used for another status keeps that meaning",
+                "example": [
+                  "status::To Do"
+                ]
+              },
+              "closedLabels": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "maxItems": 20,
+                "description": "Labels meaning not needed any more (obsolete, a duplicate, carried elsewhere); one already used for another status keeps that meaning",
+                "example": [
+                  "status::Closed"
+                ]
+              },
+              "checkStatuses": {
+                "type": "boolean",
+                "description": "Whether the Roadmap says which tickets' status doesn't fit where they are (in a sprint or not, assigned, open or closed), and what to do"
+              },
+              "uncheckedLabels": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "maxItems": 20,
+                "description": "Tickets with one of these labels are never checked",
+                "example": [
+                  "epic"
+                ]
+              },
+              "backlogUnassigned": {
+                "type": "boolean",
+                "description": "Whether a ticket in the backlog should have nobody assigned"
               }
             },
             "additionalProperties": false
@@ -4809,6 +4949,14 @@
                   "type": "string"
                 },
                 "description": "Labels meaning not sorted yet"
+              },
+              "todo": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": [],
+                "description": "Labels meaning planned and not started: off when it goes back"
               },
               "sorted": {
                 "type": "array",
@@ -8167,6 +8315,22 @@
             ],
             "format": "date-time"
           },
+          "tasks": {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "done",
+              "total"
+            ],
+            "description": "The boxes in its description, as GitLab counts them: ones marked [~] don't count (absent in data cached before they were read)"
+          },
           "createdAt": {
             "type": [
               "string",
@@ -8232,6 +8396,209 @@
           "milestone",
           "quietDays",
           "followUp"
+        ]
+      },
+      "TicketChecks": {
+        "type": "object",
+        "properties": {
+          "checking": {
+            "type": "boolean",
+            "description": "False when the team turned these checks off"
+          },
+          "sprint": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckedTicket"
+            },
+            "description": "Tickets in the sprint whose status doesn't fit"
+          },
+          "outside": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckedTicket"
+            },
+            "description": "Open tickets in no sprint whose status doesn't fit; none for a closed sprint"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when there were more tickets than were read"
+          }
+        },
+        "required": [
+          "checking",
+          "sprint",
+          "outside",
+          "truncated"
+        ]
+      },
+      "CheckedTicket": {
+        "type": "object",
+        "properties": {
+          "workItemId": {
+            "type": "string",
+            "description": "GitLab work item global ID, for writes (absent in data cached before #26)"
+          },
+          "ref": {
+            "type": "string",
+            "example": "my-team/core#5"
+          },
+          "iid": {
+            "type": "integer"
+          },
+          "projectPath": {
+            "type": "string",
+            "example": "my-team/core"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "example": "Issue"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ]
+          },
+          "webUrl": {
+            "type": "string"
+          },
+          "assignees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            }
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "startDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "timeEstimate": {
+            "type": "integer",
+            "description": "Seconds (GitLab: 1d = 8h)"
+          },
+          "timeSpent": {
+            "type": "integer",
+            "description": "Seconds"
+          },
+          "closedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "tasks": {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "done",
+              "total"
+            ],
+            "description": "The boxes in its description, as GitLab counts them: ones marked [~] don't count (absent in data cached before they were read)"
+          },
+          "createdAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it was created in GitLab, for how long it may go unestimated (#532; absent in data cached before it)"
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it last changed in GitLab, for how long a waiting ticket has been quiet (#273; absent in data cached before it)"
+          },
+          "stage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "draft",
+              "backlog",
+              "ready",
+              "todo",
+              "in_progress",
+              "review",
+              "done",
+              "closed",
+              null
+            ],
+            "description": "null: no status label"
+          },
+          "advice": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StageAdvice"
+            },
+            "description": "What doesn't fit, and what to do"
+          }
+        },
+        "required": [
+          "ref",
+          "iid",
+          "projectPath",
+          "title",
+          "type",
+          "state",
+          "webUrl",
+          "assignees",
+          "labels",
+          "startDate",
+          "dueDate",
+          "timeEstimate",
+          "timeSpent",
+          "closedAt",
+          "stage",
+          "advice"
+        ]
+      },
+      "StageAdvice": {
+        "type": "object",
+        "properties": {
+          "problem": {
+            "type": "string",
+            "example": "Draft, but planned into a sprint"
+          },
+          "fix": {
+            "type": "string",
+            "example": "Refine it, then change it to To Do"
+          }
+        },
+        "required": [
+          "problem",
+          "fix"
         ]
       },
       "Reminders": {
@@ -22617,6 +22984,123 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Waiting"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ticket-checks": {
+      "get": {
+        "tags": [
+          "sprints"
+        ],
+        "summary": "Tickets whose status label doesn't fit where they are, in the sprint and in no sprint, with what to do about each",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The sprint's milestone ID",
+              "example": "gid://gitlab/Milestone/1"
+            },
+            "required": true,
+            "description": "The sprint's milestone ID",
+            "name": "milestone",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tickets to fix",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketChecks"
                 }
               }
             }

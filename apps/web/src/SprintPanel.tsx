@@ -2,7 +2,7 @@ import {
   type AvailabilityResponse,
   AvailabilityResponseSchema,
   type CapacityResponse,
-  DEFAULT_STATUS_LABELS,
+  DEFAULT_TEAM_SETTINGS,
   type DueDateMeans,
   holidaysNamed,
   MAX_RANGE_DAYS,
@@ -12,7 +12,7 @@ import {
   type Person,
   type SprintResponse,
   SprintResponseSchema,
-  type StatusLabels,
+  type StageRules,
   type SyncInfo,
   TeamSettingsSchema,
   timeOffType,
@@ -64,9 +64,16 @@ import {
   ticketsOf,
   windowAtToday,
 } from "./roadmapLayout.js";
+import { StatusFixes } from "./StageTags.js";
 import { openingSprint } from "./standupLayout.js";
 import { useCatchUp } from "./sync.js";
 import { useFresh } from "./useFresh.js";
+
+/** Until the team's settings are here (or if they can't be read), no ticket is held to them. */
+const UNKNOWN_RULES: StageRules = {
+  ...DEFAULT_TEAM_SETTINGS,
+  planning: { ...DEFAULT_TEAM_SETTINGS.planning, checkStatuses: false },
+};
 
 type Load<T> =
   | { kind: "idle" }
@@ -147,7 +154,8 @@ export function SprintPanel({
   const [milestone, setMilestone] = useState("");
   const [sprint, setSprint] = useState<Load<SprintResponse>>({ kind: "idle" });
   const [refreshing, setRefreshing] = useState(false);
-  const [statusLabels, setStatusLabels] = useState<StatusLabels>(DEFAULT_STATUS_LABELS);
+  const [rules, setRules] = useState<StageRules>(UNKNOWN_RULES);
+  const rulesOf = useRef("");
   /** Accounts that aren't people (#132): never a person's lane. */
   const [notPeople, setNotPeople] = useState<readonly string[]>([]);
   /** What the team's due dates mean (#533). */
@@ -169,17 +177,21 @@ export function SprintPanel({
 
   // The team's status labels (#23) decide how tickets are coloured and grouped.
   useEffect(() => {
-    if (!group) return;
+    if (!group || !active) return;
     let live = true;
-    setStatusLabels(DEFAULT_STATUS_LABELS);
-    setNotPeople([]);
-    setDueDateMeans("plan");
+    // Read again on coming back, for a change just made in Settings; the same team's stay meanwhile.
+    if (rulesOf.current !== group) {
+      setRules(UNKNOWN_RULES);
+      setNotPeople([]);
+      setDueDateMeans("plan");
+    }
+    rulesOf.current = group;
     fetchParsed(`/api/v1/team-settings?group=${encodeURIComponent(group)}`, (v) =>
       TeamSettingsSchema.parse((v as { settings: unknown }).settings),
     )
       .then((s) => {
         if (!live) return;
-        setStatusLabels(s.statusLabels);
+        setRules(s);
         setNotPeople(s.members.notPeople);
         setDueDateMeans(s.planning.dueDateMeans);
       })
@@ -187,7 +199,7 @@ export function SprintPanel({
     return () => {
       live = false;
     };
-  }, [group]);
+  }, [group, active]);
 
   // A link can ask for a sprint (?milestone=, e.g. from the session's review, #236): opened
   // once, then taken out of the address so the person's own choice sticks.
@@ -322,7 +334,7 @@ export function SprintPanel({
           sprint={sprint}
           refreshing={refreshing}
           onRefresh={() => void loadSprint(true)}
-          statusLabels={statusLabels}
+          rules={rules}
           notPeople={notPeople}
           dueDateMeans={dueDateMeans}
           onSprintCreated={(m) => {
@@ -616,7 +628,7 @@ function RoadmapPage({
   sprint,
   refreshing,
   onRefresh,
-  statusLabels,
+  rules,
   notPeople,
   dueDateMeans,
   onSprintCreated,
@@ -630,7 +642,7 @@ function RoadmapPage({
   sprint: Load<SprintResponse>;
   refreshing: boolean;
   onRefresh: () => void;
-  statusLabels: StatusLabels;
+  rules: StageRules;
   notPeople: readonly string[];
   dueDateMeans: DueDateMeans;
   onSprintCreated: (m: Milestone) => void;
@@ -728,7 +740,7 @@ function RoadmapPage({
             group={group}
             sprint={sprint.value.sprint}
             syncedAt={sprint.value.sync.syncedAt}
-            statusLabels={statusLabels}
+            rules={rules}
             notPeople={notPeople}
             dueDateMeans={dueDateMeans}
             capacity={capacity?.milestone.id === sprint.value.sprint.milestone.id ? capacity : null}
@@ -828,7 +840,7 @@ function RoadmapSection({
   group,
   sprint: everyones,
   syncedAt,
-  statusLabels,
+  rules,
   notPeople,
   dueDateMeans,
   capacity,
@@ -839,12 +851,13 @@ function RoadmapSection({
   sprint: Parameters<typeof Roadmap>[0]["sprint"];
   /** A refresh from GitLab reloads time off too. */
   syncedAt: string;
-  statusLabels: StatusLabels;
+  rules: StageRules;
   notPeople: readonly string[];
   dueDateMeans: DueDateMeans;
   /** From the capacity table below, loaded once for both. */
   capacity: CapacityResponse | null;
 }) {
+  const { statusLabels } = rules;
   const [showLeave, setShowLeave] = useState(true);
   // Kept while another range's time off loads, so rows don't come and go (#573).
   const [people, setPeople] = useState<AvailabilityResponse["people"]>([]);
@@ -960,6 +973,7 @@ function RoadmapSection({
             })
           }
           dueDateMeans={dueDateMeans}
+          checking={rules.planning.checkStatuses}
         />
         <div className="flex flex-wrap items-center gap-3 sm:ml-auto sm:justify-end">
           {/* Person | Project | Status never moves when Time off comes and goes: on wider
@@ -995,7 +1009,17 @@ function RoadmapSection({
         columns={view.columns}
         onColumns={(columns) => update({ columns })}
       />
+      <StatusFixes
+        group={group}
+        milestone={sprint.milestone.id}
+        current={sprint.milestone.state === "active"}
+        syncedAt={syncedAt}
+        items={sprint.items}
+        rules={rules}
+        only={only}
+      />
       <Roadmap
+        rules={rules}
         sprint={sprint}
         today={today}
         groupBy={view.groupBy}
@@ -1010,6 +1034,7 @@ function RoadmapSection({
         capacityByLane={person && capacity ? laneCapacity(capacity) : undefined}
       />
       <RoadmapList
+        rules={rules}
         layout={layout}
         milestoneTitle={sprint.milestone.title}
         filter={view.filter}
@@ -1036,6 +1061,7 @@ function RoadmapSection({
       </div>
       {view.state !== "closed" && view.filter === "all" && (
         <StillToCome
+          rules={rules}
           only={only}
           groups={stillToCome(sprint.items, statusLabels, notPeople)}
           dueDateMeans={dueDateMeans}
@@ -1046,7 +1072,7 @@ function RoadmapSection({
           group={group}
           sprint={everyones}
           person={who}
-          statusLabels={statusLabels}
+          rules={rules}
           dueDateMeans={dueDateMeans}
           onClose={() => setWho(null)}
         />

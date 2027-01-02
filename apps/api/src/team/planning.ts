@@ -394,6 +394,7 @@ export function sortLabelsOf(settings: TeamSettings): SortLabels | null {
     blocked: planning.blockedLabel ?? status.blocked[0] ?? null,
     blockedAll: status.blocked,
     unsorted: planning.unsortedLabels,
+    todo: planning.todoLabels,
     sorted: [
       ...session.ready.labels,
       ...status.in_progress,

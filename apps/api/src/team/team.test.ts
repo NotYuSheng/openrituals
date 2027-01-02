@@ -3908,6 +3908,45 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(off.items.map((i: { followUp: boolean }) => i.followUp)).toEqual([false, false]);
   });
 
+  it("checks each ticket's status against where it is, in the sprint and out of it", async () => {
+    const { as, backlog } = await setup();
+    backlog.push({
+      ...backlog[0],
+      ref: "my-team/core#12",
+      iid: 12,
+      labels: ["status::Review"],
+    } as never);
+    const url = `/api/v1/ticket-checks?group=my-team&milestone=${encodeURIComponent("gid://gitlab/Milestone/1")}`;
+    const res = await as("sam").get(url);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.checking).toBe(true);
+    const seen = body.outside.find((i: { ref: string }) => i.ref === "my-team/core#12");
+    expect(seen).toMatchObject({ stage: "review" });
+    expect(seen.advice[0].problem).toBe("Review, but not in a sprint and nobody assigned");
+    // Ready, and not sorted by this team: nothing to say.
+    expect(body.outside.some((i: { ref: string }) => i.ref === "my-team/core#7")).toBe(false);
+    expect(
+      body.sprint.map((i: { ref: string; advice: { problem: string }[] }) => [
+        i.ref,
+        i.advice.map((a) => a.problem),
+      ]),
+    ).toEqual([
+      ["my-team/core#1", ["No status"]],
+      ["my-team/core#2", ["No status"]],
+      ["my-team/core#3", ["No status"]],
+    ]);
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      planning: { checkStatuses: false },
+    });
+    expect(await (await as("sam").get(url)).json()).toEqual({
+      checking: false,
+      sprint: [],
+      outside: [],
+      truncated: false,
+    });
+  });
+
   it("asks each person to ready their own next-sprint tickets, the backlog owner to sign off (#390)", async () => {
     const { as, milestones, clock, gl, planning } = await setup();
     milestones.push({

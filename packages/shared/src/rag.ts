@@ -124,6 +124,33 @@ const planningField = {
     example: "status::Blocked",
   }),
   dueDateMeans: DueDateMeansSchema,
+  todoLabels: z
+    .array(z.string().trim().min(1).max(255))
+    .max(20)
+    .meta({
+      description:
+        "Labels meaning planned into a sprint and not started; one already used for another status keeps that meaning",
+      example: ["status::To Do"],
+    }),
+  closedLabels: z
+    .array(z.string().trim().min(1).max(255))
+    .max(20)
+    .meta({
+      description:
+        "Labels meaning not needed any more (obsolete, a duplicate, carried elsewhere); one already used for another status keeps that meaning",
+      example: ["status::Closed"],
+    }),
+  checkStatuses: z.boolean().meta({
+    description:
+      "Whether the Roadmap says which tickets' status doesn't fit where they are (in a sprint or not, assigned, open or closed), and what to do",
+  }),
+  uncheckedLabels: z
+    .array(z.string().trim().min(1).max(255))
+    .max(20)
+    .meta({ description: "Tickets with one of these labels are never checked", example: ["epic"] }),
+  backlogUnassigned: z
+    .boolean()
+    .meta({ description: "Whether a ticket in the backlog should have nobody assigned" }),
 };
 
 export const PlanningSettingsSchema = z
@@ -135,6 +162,16 @@ export const PlanningSettingsSchema = z
     unsortedLabels: planningField.unsortedLabels.default([]),
     blockedLabel: planningField.blockedLabel.default(null),
     dueDateMeans: planningField.dueDateMeans.default("plan"),
+    todoLabels: planningField.todoLabels.default([
+      "status::to do",
+      "status::todo",
+      "workflow::to do",
+      "to do",
+    ]),
+    closedLabels: planningField.closedLabels.default(["status::closed", "workflow::closed"]),
+    checkStatuses: planningField.checkStatuses.default(true),
+    uncheckedLabels: planningField.uncheckedLabels.default(["epic"]),
+    backlogUnassigned: planningField.backlogUnassigned.default(true),
   })
   .meta({ id: "PlanningSettings" });
 export type PlanningSettings = z.infer<typeof PlanningSettingsSchema>;

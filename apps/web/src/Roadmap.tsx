@@ -1,4 +1,5 @@
 import {
+  DEFAULT_TEAM_SETTINGS,
   type DueDateMeans,
   type HolidayOff,
   holidayDates,
@@ -6,6 +7,7 @@ import {
   holidayTitle,
   type Person,
   type Sprint,
+  type StageRules,
   type TimeOffType,
 } from "@openrituals/shared";
 import { Check, Copy, TriangleAlert } from "lucide-react";
@@ -29,6 +31,7 @@ import {
   type TrayItem,
   type Undated,
 } from "./roadmapLayout.js";
+import { StageTags } from "./StageTags.js";
 import { eventDates } from "./TeamEvents.js";
 import { labelStyle, TypeSwatch } from "./timeOffLook.js";
 
@@ -73,15 +76,6 @@ function BarMark({ status, className }: { status: Status; className?: string }) 
     <Mark aria-hidden="true" strokeWidth={3} className={cn("size-3 shrink-0", className)} />
   ) : null;
 }
-
-const CHIP: Record<Status, string> = {
-  review: "bg-primary-soft text-accent-foreground",
-  in_progress: "bg-primary text-primary-foreground",
-  not_started: "border border-dashed border-line-stronger bg-muted text-ink-2",
-  blocked: "bg-warn-soft text-warn-ink",
-  waiting: "bg-amber-soft text-amber-ink",
-  done: "bg-ok-soft text-ok-ink",
-};
 
 const TAIL =
   "bg-[repeating-linear-gradient(135deg,var(--warn-hatch)_0_6px,var(--warn-soft)_6px_12px)] border border-warn-line";
@@ -229,19 +223,6 @@ function LaneName({
   );
 }
 
-function StatusChip({ status }: { status: Status }) {
-  return (
-    <span
-      className={cn(
-        "shrink-0 rounded px-1.5 py-px text-[11px] font-semibold whitespace-nowrap",
-        CHIP[status],
-      )}
-    >
-      {STATUS_LABEL[status]}
-    </span>
-  );
-}
-
 /** "start date, due date or assignee" */
 const orList = (xs: readonly string[]) =>
   xs.length > 1 ? `${xs.slice(0, -1).join(", ")} or ${xs.at(-1)}` : (xs[0] ?? "");
@@ -271,7 +252,10 @@ export function Roadmap({
   onPerson,
   hiddenClosed = 0,
   only = null,
+  rules = DEFAULT_TEAM_SETTINGS,
 }: {
+  /** The team's settings, for each ticket's status tag. */
+  rules?: StageRules;
   /** Whose roadmap it is, when it's one person's (#585). */
   only?: Person | null;
   /** Opens someone's days (#575). */
@@ -599,14 +583,7 @@ export function Roadmap({
                             >
                               {bar.item.ref}
                             </span>
-                            <span
-                              className={cn(
-                                "shrink-0 rounded px-1.5 py-px text-[11px] font-semibold whitespace-nowrap",
-                                CHIP[bar.status],
-                              )}
-                            >
-                              {STATUS_LABEL[bar.status]}
-                            </span>
+                            <StageTags item={bar.item} rules={rules} />
                           </span>
                           <span className="truncate" title={bar.item.title}>
                             {bar.item.title}
@@ -660,7 +637,7 @@ export function Roadmap({
                     </li>
                   );
                 })}
-                {lane.undated.map(({ item, status, missing }) => (
+                {lane.undated.map(({ item, missing }) => (
                   <li key={item.ref} className="flex border-b border-line-soft">
                     <div
                       className="flex shrink-0 flex-col gap-0.5 px-4 py-2"
@@ -677,7 +654,7 @@ export function Roadmap({
                           >
                             {item.ref}
                           </span>
-                          <StatusChip status={status} />
+                          <StageTags item={item} rules={rules} />
                         </span>
                         <span className="truncate" title={item.title}>
                           {item.title}
@@ -774,7 +751,10 @@ export function FilterChips({
   filter,
   onChange,
   dueDateMeans = "plan",
+  checking = false,
 }: {
+  /** Statuses are checked apart (StatusFixes), ones with none among them. */
+  checking?: boolean;
   counts: Counts;
   filter: Filter;
   /** Where it means finished (#533), nothing is overdue and only a start date can be missing. */
@@ -783,40 +763,42 @@ export function FilterChips({
 }) {
   return (
     <div className="flex flex-wrap gap-2" role="group" aria-label="Filter the roadmap">
-      {FILTERS.filter((f) => f.id !== "overdue" || dueDateMeans === "plan" || filter === f.id).map(
-        (f) => {
-          const on = filter === f.id;
-          // Each count above 0 is something to act on (#571): it stands out; 0 steps back.
-          const n = counts[f.id];
-          const late = n > 0;
-          return (
-            <button
-              key={f.id}
-              type="button"
-              aria-pressed={on}
-              onClick={() => onChange(on ? "all" : f.id)}
-              className={cn(
-                "inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3 text-sm font-semibold",
-                on
-                  ? "border-2 border-primary bg-accent text-accent-foreground"
-                  : late
-                    ? "border-2 border-warn bg-warn-soft text-warn-ink hover:bg-warn-soft/70"
-                    : "border-border bg-card font-normal text-muted-foreground",
-              )}
-            >
-              {late ? (
-                <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
-              ) : (
-                <Check className="size-4 shrink-0" aria-hidden="true" />
-              )}
-              {f.id === "need_dates" && dueDateMeans === "finished"
-                ? // Only work that's begun (#585): one nobody has started has no date to miss.
-                  `${counts.need_dates} started without a start date`
-                : f.label(counts[f.id])}
-            </button>
-          );
-        },
-      )}
+      {FILTERS.filter(
+        (f) =>
+          filter === f.id ||
+          (f.id === "overdue" ? dueDateMeans === "plan" : f.id !== "no_status" || !checking),
+      ).map((f) => {
+        const on = filter === f.id;
+        // Each count above 0 is something to act on (#571): it stands out; 0 steps back.
+        const n = counts[f.id];
+        const late = n > 0;
+        return (
+          <button
+            key={f.id}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onChange(on ? "all" : f.id)}
+            className={cn(
+              "inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3 text-sm font-semibold",
+              on
+                ? "border-2 border-primary bg-accent text-accent-foreground"
+                : late
+                  ? "border-2 border-warn bg-warn-soft text-warn-ink hover:bg-warn-soft/70"
+                  : "border-border bg-card font-normal text-muted-foreground",
+            )}
+          >
+            {late ? (
+              <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <Check className="size-4 shrink-0" aria-hidden="true" />
+            )}
+            {f.id === "need_dates" && dueDateMeans === "finished"
+              ? // Only work that's begun (#585): one nobody has started has no date to miss.
+                `${counts.need_dates} started without a start date`
+              : f.label(counts[f.id])}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -1077,7 +1059,9 @@ export function RoadmapList({
   hiddenClosed = 0,
   only = null,
   holidays = [],
+  rules = DEFAULT_TEAM_SETTINGS,
 }: {
+  rules?: StageRules;
   holidays?: readonly ChartHoliday[];
   /** Whose roadmap it is, when it's one person's (#585). */
   only?: Person | null;
@@ -1141,14 +1125,7 @@ export function RoadmapList({
                       <span className="min-w-0 font-mono text-xs break-all text-primary">
                         {bar.item.ref}
                       </span>
-                      <span
-                        className={cn(
-                          "shrink-0 rounded px-1.5 py-px text-[11px] font-semibold whitespace-nowrap",
-                          CHIP[bar.status],
-                        )}
-                      >
-                        {STATUS_LABEL[bar.status]}
-                      </span>
+                      <StageTags item={bar.item} rules={rules} />
                     </span>
                     <span>{bar.item.title}</span>
                   </a>
@@ -1195,7 +1172,7 @@ export function RoadmapList({
                 </li>
               );
             })}
-            {lane.undated.map(({ item, status, missing }) => (
+            {lane.undated.map(({ item, missing }) => (
               <li
                 key={item.ref}
                 className="flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-card px-3 py-2.5"
@@ -1208,7 +1185,7 @@ export function RoadmapList({
                     <span className="min-w-0 font-mono text-xs break-all text-primary">
                       {item.ref}
                     </span>
-                    <StatusChip status={status} />
+                    <StageTags item={item} rules={rules} />
                   </span>
                   <span>{item.title}</span>
                 </a>

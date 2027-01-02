@@ -20,6 +20,9 @@ has a few prompts for each column, and if your team turned on assistance for ret
 write my notes** drafts cards from your own standups and tickets: only you see them, and you
 edit, add or discard each one.
 
+Agreeing on how the team uses its issues is a common topic: the Retro page links to
+[what each status means](issues.md), to open together.
+
 ## Running it in OpenRituals
 
 A team can **write first** instead (Settings → Retros & sessions → "The retro's first two

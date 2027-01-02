@@ -12,6 +12,7 @@ import {
   sprintGoal,
   type TeamSettings,
   taskList,
+  ticketStages,
   ticketStatus,
 } from "@openrituals/shared";
 import type { Session } from "../auth/sessions.js";
@@ -81,7 +82,7 @@ export function notUpToDate(
   i: SprintItem,
   day: string,
   settings: Pick<TeamSettings, "statusLabels" | "rag" | "standup"> &
-    Partial<Pick<TeamSettings, "planning">>,
+    Partial<Pick<TeamSettings, "planning" | "session">>,
 ): string | null {
   const status = ticketStatus(i, settings.statusLabels).status;
   if (i.state === "open" && status === "waiting") {
@@ -94,7 +95,10 @@ export function notUpToDate(
   if (i.state === "open" && due && due < day) {
     return "open past its due date: done, moved or dropped?";
   }
-  if (i.state === "open" && status === "not_started")
+  // To Do, Draft and the like are statuses too, where the team has labels for them.
+  const { statusLabels, planning, session } = settings;
+  const staged = planning && session && ticketStages(i, { statusLabels, planning, session });
+  if (i.state === "open" && status === "not_started" && !staged?.length)
     return "no status label: where does it stand?";
   // Only work that has started can have time to log.
   const started = i.state === "closed" || status !== "not_started";

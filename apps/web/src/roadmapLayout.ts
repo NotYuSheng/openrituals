@@ -692,7 +692,7 @@ export const shortDate = (iso: string) =>
 
 export const STATUS_LABEL: Record<Status, string> = {
   done: "Done",
-  review: "In review",
+  review: "Review",
   in_progress: "In progress",
   blocked: "Blocked",
   waiting: "Waiting",

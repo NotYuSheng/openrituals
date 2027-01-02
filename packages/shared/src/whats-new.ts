@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2027-01-02-status-checks",
+    date: "2027-01-02",
+    title: "Each ticket's status on the Roadmap, and what to fix",
+    text: "Tickets show their status as your team labels it, such as Draft, To Do or Review, with Blocked beside it. Above the chart, the Roadmap lists tickets whose status doesn't fit, such as In progress but in no sprint, and says what to do. Leads can change the labels and the checks in Settings. A new guide says what each status means; the Roadmap and Retro pages link to it.",
+    area: "Roadmap",
+  },
+  {
     id: "2027-01-02-box-in-every-sprint",
     date: "2027-01-02",
     title: "Write to the team from any sprint's conversation",
