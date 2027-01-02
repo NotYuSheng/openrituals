@@ -176,6 +176,7 @@ export function RefTextarea({
   /**
    * At the foot of a panel that doesn't grow (the team conversation, #562 review): the box grows
    * to a third of the window at most, then scrolls, and the # ! @ list opens above it.
+   * Whoever docks it shows the count, as `<id>-count` (#616): here it would take a row.
    */
   docked?: boolean;
   /** The API's limit for this field (#179: notes take more). */
@@ -389,7 +390,7 @@ export function RefTextarea({
         </ul>
       </div>
       {/* Below the wrapper, so the suggestions open right under the field (#504 review). */}
-      <CharLimit id={`${id}-count`} length={value.length} max={maxLength} />
+      {!docked && <CharLimit id={`${id}-count`} length={value.length} max={maxLength} />}
     </>
   );
 }

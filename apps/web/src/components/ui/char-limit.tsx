@@ -43,6 +43,45 @@ export function CharLimit({
   );
 }
 
+/** Characters left when a brief count starts to show (#616). */
+export const LEFT_SHOWN = 2000;
+
+/**
+ * The count where room is short (#616), to sit in a row with other things: "500 left", and only
+ * once that matters. Screen readers can read it from the field all along.
+ */
+export function CharsLeft({
+  id,
+  length,
+  max,
+  className,
+}: {
+  id: string;
+  length: number;
+  max: number;
+  className?: string;
+}) {
+  const left = Math.max(0, max - length);
+  const shown = left <= LEFT_SHOWN;
+  return (
+    <>
+      <p
+        id={id}
+        className={cn(
+          shown ? "text-xs whitespace-nowrap tabular-nums" : "sr-only",
+          left === 0 ? "font-semibold text-destructive" : "text-muted-foreground",
+          shown && className,
+        )}
+      >
+        {left.toLocaleString()} <span className="sr-only">characters </span>left
+      </p>
+      <span aria-live="polite" className="sr-only">
+        {left === 0 ? `Limit reached: ${max.toLocaleString()} characters` : ""}
+      </span>
+    </>
+  );
+}
+
 /** The length of a field's value, when it's a controlled string. */
 export const lengthOf = (value: unknown): number | null =>
   typeof value === "string" ? value.length : null;

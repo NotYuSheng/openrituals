@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2027-01-02-conversation-one-card",
+    date: "2027-01-02",
+    title: "More room in the team conversation",
+    text: "The sprint picker now sits in the conversation itself, beside the pinned messages. The character count shows beside Post, only when you're getting close to the limit.",
+    area: "Team conversation",
+  },
+  {
     id: "2027-01-02-chat-bubbles",
     date: "2027-01-02",
     title: "The team conversation reads like a chat app",

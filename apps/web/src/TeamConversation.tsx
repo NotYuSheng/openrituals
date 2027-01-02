@@ -27,6 +27,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { CharsLeft, LEFT_SHOWN } from "@/components/ui/char-limit";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { RefineText } from "./Assist.js";
@@ -126,6 +127,7 @@ export function TeamConversationPanel({
   active = true,
   note = null,
   tall = false,
+  picker,
 }: {
   group: string;
   /**
@@ -133,6 +135,8 @@ export function TeamConversationPanel({
    * column of fixed height), the messages taking what's left (#561).
    */
   tall?: boolean;
+  /** Which sprint to show, at the top of the card beside the pins (#616). */
+  picker?: ReactNode;
   /** Said under the heading, e.g. that a later day is in another sprint (#531 review). */
   note?: string | null;
   /** The page it's on (Today or Standup, #495): a link's ?message= is read on each change. */
@@ -447,42 +451,47 @@ export function TeamConversationPanel({
           Team conversation: {error}
         </p>
       )}
-      {data && (
-        <PinnedStrip
-          pinned={data.pinned}
-          personOf={person}
-          canPin={data.canPin}
-          busy={pinBusy}
-          onGo={(m) => {
-            // In another sprint (#521 review): that sprint's shown, straight from the pin.
-            // Always the pin's own sprint (#521 review), even while another is still loading.
-            const elsewhere = m.milestone && m.milestone !== shown;
-            if (elsewhere) show(m.milestone);
-            if (elsewhere || !data.messages.some((x) => x.id === m.id)) {
-              reach.current = m.id;
-              // Another sprint is read by being shown.
-              if (!elsewhere) load();
-            }
-            setTarget(null);
-            setGoal(m.id);
-          }}
-          onUnpin={async (m) => {
-            // Its own busy (#521 review): never "Posting…" on the box below.
-            setPinBusy(true);
-            setStatus("");
-            try {
-              await send(
-                "DELETE",
-                `/api/v1/team-conversation/messages/${m.id}/pin?group=${encodeURIComponent(group)}`,
-              );
-              load();
-            } catch (err) {
-              setStatus((err as Error).message);
-            } finally {
-              setPinBusy(false);
-            }
-          }}
-        />
+      {(picker || Boolean(data?.pinned.length)) && (
+        <div className="flex shrink-0 flex-wrap items-start gap-2">
+          {picker}
+          {data && (
+            <PinnedStrip
+              pinned={data.pinned}
+              personOf={person}
+              canPin={data.canPin}
+              busy={pinBusy}
+              onGo={(m) => {
+                // In another sprint (#521 review): that sprint's shown, straight from the pin.
+                // Always the pin's own sprint (#521 review), even while another is still loading.
+                const elsewhere = m.milestone && m.milestone !== shown;
+                if (elsewhere) show(m.milestone);
+                if (elsewhere || !data.messages.some((x) => x.id === m.id)) {
+                  reach.current = m.id;
+                  // Another sprint is read by being shown.
+                  if (!elsewhere) load();
+                }
+                setTarget(null);
+                setGoal(m.id);
+              }}
+              onUnpin={async (m) => {
+                // Its own busy (#521 review): never "Posting…" on the box below.
+                setPinBusy(true);
+                setStatus("");
+                try {
+                  await send(
+                    "DELETE",
+                    `/api/v1/team-conversation/messages/${m.id}/pin?group=${encodeURIComponent(group)}`,
+                  );
+                  load();
+                } catch (err) {
+                  setStatus((err as Error).message);
+                } finally {
+                  setPinBusy(false);
+                }
+              }}
+            />
+          )}
+        </div>
       )}
       {shown === milestone && milestone !== current && (
         <p className="text-sm text-muted-foreground">
@@ -637,12 +646,16 @@ export function TeamConversationPanel({
           <div
             className={cn(
               "flex flex-wrap items-start gap-2",
-              tall && "items-center [&>*]:order-4 [&>button]:order-2 [&>span]:order-1",
+              tall && "relative items-center [&>*]:order-4 [&>button]:order-2 [&>span]:order-1",
             )}
           >
             <Button
               type="submit"
-              className={cn("min-h-11", tall && "!order-3 ml-auto")}
+              className={cn(
+                "min-h-11",
+                tall && "!order-4",
+                tall && draft.length < TEAM_MESSAGE_MAX - LEFT_SHOWN && "ml-auto",
+              )}
               disabled={busy || attachNew.busy || !draft.trim()}
             >
               {busy ? (
@@ -655,6 +668,14 @@ export function TeamConversationPanel({
                 "Post to the team"
               )}
             </Button>
+            {tall && (
+              <CharsLeft
+                id={`${id}-new-count`}
+                length={draft.length}
+                max={TEAM_MESSAGE_MAX}
+                className="!order-3 ml-auto"
+              />
+            )}
             {attachNew.button}
             <RefineText group={group} kind="team" text={draft} ctx={ctx} onUse={setDraft} />
           </div>
