@@ -2,16 +2,20 @@ import type { TeamConversation, TeamMessage } from "@openrituals/shared";
 
 /** How the team conversation is laid out in its panel (#538). */
 
-/** A page of threads asked for at a time. */
-export const THREADS_A_PAGE = 20;
+/** A page of messages asked for at a time (#623: answers count on their own). */
+export const MESSAGES_A_PAGE = 50;
 
-/** Answers a long thread shows before "Show earlier answers". */
-const ANSWERS_SHOWN = 3;
-
-/** A thread's answers: the earlier ones folded away, unless only one would be. */
-export function foldAnswers<T>(answers: readonly T[]): { folded: T[]; shown: T[] } {
-  if (answers.length <= ANSWERS_SHOWN + 1) return { folded: [], shown: [...answers] };
-  return { folded: answers.slice(0, -ANSWERS_SHOWN), shown: answers.slice(-ANSWERS_SHOWN) };
+/**
+ * What a message quotes (#623): the one it answers, as Telegram shows it; "gone" when that was
+ * deleted; null when it answers none.
+ */
+export function quoteOf(
+  m: Pick<TeamMessage, "quotes" | "replyTo">,
+  data: Pick<TeamConversation, "messages" | "quoted">,
+): TeamMessage | "gone" | null {
+  if (!m.quotes) return m.replyTo ? "gone" : null;
+  const is = (x: TeamMessage) => x.id === m.quotes;
+  return data.messages.find(is) ?? data.quoted.find(is) ?? "gone";
 }
 
 /** What's loaded with an older page put before it. */
@@ -21,6 +25,7 @@ export function withOlder(now: TeamConversation, older: TeamConversation): TeamC
   return {
     ...now,
     messages: [...older.messages.filter((m) => !have.has(m.id)), ...now.messages],
+    quoted: [...now.quoted, ...older.quoted.filter((m) => !now.quoted.some((q) => q.id === m.id))],
     people: [...now.people, ...older.people.filter((p) => !known.has(p.gitlabUserId))],
     start: older.start ?? now.start,
     hasOlder: older.hasOlder,

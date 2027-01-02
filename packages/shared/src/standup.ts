@@ -1271,7 +1271,11 @@ export const TeamMessageSchema = z
     text: z.string().meta({ description: "Markdown" }),
     replyTo: z.string().nullable().meta({
       description:
-        "The message it answers; null for one to the team. The message may since have been deleted",
+        "The first message of the thread it answers in; null for one to the team. `quotes` says exactly which it answers",
+    }),
+    quotes: z.string().nullable().default(null).meta({
+      description:
+        "Exactly which message it answers, which may itself be an answer; null when it answers none, or that one was deleted",
     }),
     reactions: z
       .array(z.object({ emoji: z.string(), authors: z.array(z.number().int()) }))
@@ -1299,6 +1303,9 @@ export const TeamConversationSchema = z
         "The sprint asked for, or the one the message asked for was written in; null for every message",
     }),
     messages: z.array(TeamMessageSchema).meta({ description: "Oldest first" }),
+    quoted: z.array(TeamMessageSchema).default([]).meta({
+      description: "With `by=message`: the messages answered by these that aren't among them",
+    }),
     start: z.string().nullable().default(null).meta({
       description:
         "Where this page starts (#538): `before` it for the ones before, `from` it to read the page again",
@@ -1337,7 +1344,8 @@ export const TeamMessageInputSchema = z
       description: "The sprint it's written in",
     }),
     replyTo: z.uuid().toLowerCase().nullable().default(null).meta({
-      description: "The message it answers (one level: an answer to an answer answers the first)",
+      description:
+        "The message it answers. Threads have one level: an answer to an answer is in the first's thread, and `quotes` keeps which it answers",
     }),
   })
   .meta({ id: "TeamMessageInput" });

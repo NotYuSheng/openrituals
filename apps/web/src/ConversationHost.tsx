@@ -234,7 +234,12 @@ function useNewMessages(
     (rebase = false) => {
       if (!group || sprint === undefined) return;
       const n = ++asked.current;
-      const q = new URLSearchParams({ group, limit: "20", ...(sprint && { milestone: sprint }) });
+      const q = new URLSearchParams({
+        group,
+        by: "message",
+        limit: "50",
+        ...(sprint && { milestone: sprint }),
+      });
       fetchParsed(`/api/v1/team-conversation?${q}`, (v) => TeamConversationSchema.parse(v))
         .then((v) => {
           if (n !== asked.current) return;
@@ -305,14 +310,13 @@ export function ConversationLauncher({ group, me }: { group: string; me: number 
   };
   const content = useRef<HTMLDivElement>(null);
   /**
-   * A reply or an edit being written is lost on closing (a new message isn't: it's kept), so
+   * An edit being written is lost on closing (a new message or an answer isn't: it's kept), so
    * closing asks first (#558 review).
    */
   const mayClose = () =>
     ![...(content.current?.querySelectorAll<HTMLTextAreaElement>("article textarea") ?? [])].some(
       (t) => t.value.trim(),
-    ) ||
-    window.confirm("Close the team conversation? The reply or edit you're writing will be lost.");
+    ) || window.confirm("Close the team conversation? The edit you're writing will be lost.");
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => setSlot(document.getElementById(CONVERSATION_SLOT)), []);
   const badge = fresh > 0 && (
@@ -415,7 +419,13 @@ export function ConversationLauncher({ group, me }: { group: string; me: number 
           aria-describedby={undefined}
           // Escape first closes a # ! @ suggestion list in a box (#558 review).
           onEscapeKeyDown={(e) => {
-            if (document.activeElement?.getAttribute("aria-expanded") === "true" || !mayClose())
+            // Nor while answering: it drops that, in the panel.
+            const at = document.activeElement;
+            if (
+              at?.getAttribute("aria-expanded") === "true" ||
+              at?.closest("[data-replying]") ||
+              !mayClose()
+            )
               e.preventDefault();
           }}
           onInteractOutside={(e) => {

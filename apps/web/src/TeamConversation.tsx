@@ -1,4 +1,5 @@
 import {
+  reminderExcerpt,
   reminderFor,
   TEAM_MESSAGE_MAX,
   type TeamConversation,
@@ -15,6 +16,7 @@ import {
   PinOff,
   Reply,
   Trash2,
+  X,
 } from "lucide-react";
 import {
   type ReactNode,
@@ -36,10 +38,10 @@ import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
 import {
   carriesOn,
-  foldAnswers,
+  MESSAGES_A_PAGE,
   newestOf,
   othersSince,
-  THREADS_A_PAGE,
+  quoteOf,
   withOlder,
 } from "./conversationLayout.js";
 import { IconAction } from "./IconAction.js";
@@ -105,6 +107,15 @@ const onUnsent = (l: () => void) => {
   };
 };
 
+/** What's being answered (#623), kept beside the unsent message: who wrote it and how it starts. */
+interface Replying {
+  id: string;
+  /** The sprint shown when it was chosen: only there is it being answered. */
+  sprint: string | null;
+  name: string;
+  text: string;
+}
+
 /** The message a link is to (?message=), when it's a whole ID: a cut-off one is no message. */
 const linkedMessage = () => {
   const id = new URLSearchParams(window.location.search).get("message");
@@ -166,6 +177,17 @@ export function TeamConversationPanel({
       setUnsent(unsentKey, typeof next === "function" ? next(unsent.get(unsentKey) ?? "") : next),
     [unsentKey],
   );
+  // The message being answered, with the unsent one, so the page and the pop-up agree.
+  const replyKey = `${unsentKey}:reply`;
+  const replyNow = () => unsent.get(replyKey) ?? "";
+  const replyKept = useSyncExternalStore(onUnsent, replyNow, replyNow);
+  const setReplying = useCallback(
+    (r: Replying | null) => setUnsent(replyKey, r ? JSON.stringify(r) : ""),
+    [replyKey],
+  );
+  const form = useRef<HTMLFormElement>(null);
+  const writeNow = () =>
+    requestAnimationFrame(() => form.current?.querySelector("textarea")?.focus());
   // Files on a new message (#506).
   const attachNew = useAttach({
     group,
@@ -183,6 +205,10 @@ export function TeamConversationPanel({
   const [target, setTarget] = useState(linkedMessage);
   // The sprint shown: this one, or the linked message's.
   const [shown, setShown] = useState<string | null>(milestone);
+  const replying = useMemo(() => {
+    const r = replyKept ? (JSON.parse(replyKept) as Replying) : null;
+    return r?.sprint === shown ? r : null;
+  }, [replyKept, shown]);
   // The messages scroll in a box of their own (#538), opened at the newest.
   const box = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -234,7 +260,8 @@ export function TeamConversationPanel({
     const message = reach.current;
     const q = new URLSearchParams({
       group,
-      limit: String(THREADS_A_PAGE),
+      by: "message",
+      limit: String(MESSAGES_A_PAGE),
       ...(shown && { milestone: shown }),
       ...(from && { from }),
       ...(message && { message }),
@@ -272,7 +299,8 @@ export function TeamConversationPanel({
     try {
       const q = new URLSearchParams({
         group,
-        limit: String(THREADS_A_PAGE),
+        by: "message",
+        limit: String(MESSAGES_A_PAGE),
         before,
         ...(shown && { milestone: shown }),
       });
@@ -385,8 +413,8 @@ export function TeamConversationPanel({
         milestone: shown,
         replyTo,
       });
-      // Your own message to the team is shown, wherever you'd scrolled to.
-      if (!replyTo) toEnd();
+      // Your own message is shown, wherever you'd scrolled to.
+      toEnd();
       load();
       return true;
     } catch (err) {
@@ -397,24 +425,33 @@ export function TeamConversationPanel({
     }
   };
 
-  const top = (data?.messages ?? []).filter(
-    (m) => !m.replyTo || !data?.messages.some((x) => x.id === m.replyTo),
-  );
-  const answers = (m: TeamMessage) => (data?.messages ?? []).filter((x) => x.replyTo === m.id);
+  const messages = data?.messages ?? [];
   const person = (uid: number) => data?.people.find((p) => p.gitlabUserId === uid);
   const ctx = refContext(refTeam, []);
-  // The first thread someone else started since your last visit: the line goes above it.
-  const firstNew = othersSince(top, leftOff, me)[0];
+  // The first message someone else wrote since your last visit: the line goes above it.
+  const firstNew = othersSince(messages, leftOff, me)[0];
   // Read here, once, and kept fresh for every message and its menu (#615 review).
   const reminders = useReminders();
-  const message = (m: TeamMessage, before?: TeamMessage, answer = false) => (
+  /** To a message, pinned or quoted: in its own sprint, and further back than what's loaded. */
+  const goTo = (m: Pick<TeamMessage, "id" | "milestone">) => {
+    const elsewhere = m.milestone && m.milestone !== shown;
+    if (elsewhere) show(m.milestone);
+    if (elsewhere || !messages.some((x) => x.id === m.id)) {
+      reach.current = m.id;
+      // Another sprint is read by being shown.
+      if (!elsewhere) load();
+    }
+    setTarget(null);
+    setGoal(m.id);
+  };
+  const message = (m: TeamMessage, before?: TeamMessage) => (
     <Message
       m={m}
       remindAt={
         reminders?.find((r) => reminderFor(r, group, { kind: "message", id: m.id }))?.dueAt ?? null
       }
-      // With its day where no divider above says it.
-      dated={answer}
+      quoted={data && quoteOf(m, data)}
+      onGo={goTo}
       carriesOn={carriesOn(before, m)}
       group={group}
       me={me}
@@ -427,7 +464,15 @@ export function TeamConversationPanel({
       ctx={ctx}
       refTeam={refTeam}
       onChanged={load}
-      onReply={(text) => post(text, m.id)}
+      onReply={() => {
+        setReplying({
+          id: m.id,
+          sprint: shown,
+          name: m.author === me ? "yourself" : (person(m.author)?.name ?? "someone who's left"),
+          text: reminderExcerpt(m.text) || "(no text)",
+        });
+        writeNow();
+      }}
     />
   );
 
@@ -460,19 +505,7 @@ export function TeamConversationPanel({
               personOf={person}
               canPin={data.canPin}
               busy={pinBusy}
-              onGo={(m) => {
-                // In another sprint (#521 review): that sprint's shown, straight from the pin.
-                // Always the pin's own sprint (#521 review), even while another is still loading.
-                const elsewhere = m.milestone && m.milestone !== shown;
-                if (elsewhere) show(m.milestone);
-                if (elsewhere || !data.messages.some((x) => x.id === m.id)) {
-                  reach.current = m.id;
-                  // Another sprint is read by being shown.
-                  if (!elsewhere) load();
-                }
-                setTarget(null);
-                setGoal(m.id);
-              }}
+              onGo={goTo}
               onUnpin={async (m) => {
                 // Its own busy (#521 review): never "Posting…" on the box below.
                 setPinBusy(true);
@@ -516,12 +549,18 @@ export function TeamConversationPanel({
           </Button>
         </p>
       )}
-      {data && top.length === 0 && (
+      {data && messages.length === 0 && (
         <p className="text-muted-foreground">
           {shown === current ? "Nothing yet this sprint." : "Nothing was written in this sprint."}
         </p>
       )}
-      <div className={cn("relative", tall && "flex flex-1 flex-col", top.length === 0 && "hidden")}>
+      <div
+        className={cn(
+          "relative",
+          tall && "flex flex-1 flex-col",
+          messages.length === 0 && "hidden",
+        )}
+      >
         {/* Focusable, so the keyboard can scroll it. Its place is kept by useMessageScroll. */}
         <section
           ref={box}
@@ -553,15 +592,11 @@ export function TeamConversationPanel({
               </Button>
             )}
             <ol className="flex flex-col">
-              {top.map((m, i) => {
-                const before = top[i - 1];
+              {messages.map((m, i) => {
+                const before = messages[i - 1];
                 const newDay = !before || dayOf(before.createdAt) !== dayOf(m.createdAt);
-                // Not past a thread's answers or the "new" line: the name is said again there.
-                const runs =
-                  Boolean(before) &&
-                  m.id !== firstNew?.id &&
-                  answers(before as TeamMessage).length === 0 &&
-                  carriesOn(before, m);
+                // Not past the "new" line: the name is said again there.
+                const runs = Boolean(before) && m.id !== firstNew?.id && carriesOn(before, m);
                 return (
                   <li
                     key={m.id}
@@ -575,9 +610,6 @@ export function TeamConversationPanel({
                       <Divider strong>New since you were last here</Divider>
                     )}
                     {message(m, runs ? before : undefined)}
-                    <Answers answers={answers(m)} wanted={goal ?? target}>
-                      {(a, prev) => message(a, prev, true)}
-                    </Answers>
                   </li>
                 );
               })}
@@ -614,18 +646,56 @@ export function TeamConversationPanel({
         </div>
       </div>
       {/* New messages are the current sprint's (#484); an earlier one is answered, not added to. */}
-      {shown === current && (
+      {(shown === current || replying) && (
         <form
+          ref={form}
+          data-replying={replying ? "" : undefined}
           className="flex flex-col gap-2"
+          onKeyDown={(e) => {
+            // Escape drops the reply, not the pop-up; first it closes a # ! @ list.
+            if (e.key !== "Escape" || !replying) return;
+            if (document.activeElement?.getAttribute("aria-expanded") === "true") return;
+            e.preventDefault();
+            e.stopPropagation();
+            setReplying(null);
+            writeNow();
+          }}
           onSubmit={async (e) => {
             e.preventDefault();
             // Not while a file is still uploading (#515 review): its link isn't in yet.
             if (attachNew.busy) return;
-            if (draft.trim() && (await post(draft.trim(), null))) setDraft("");
+            if (draft.trim() && (await post(draft.trim(), replying?.id ?? null))) {
+              setDraft("");
+              setReplying(null);
+            }
           }}
         >
+          {replying && (
+            <div className="-mb-1 flex items-center gap-2 rounded-lg bg-accent pl-2">
+              <Reply aria-hidden="true" className="size-4 shrink-0 text-primary" />
+              <div className="min-w-0 flex-1 border-l-2 border-primary py-1 pl-2 text-sm">
+                <p className="truncate font-semibold text-accent-foreground">
+                  Reply to {replying.name}
+                </p>
+                <p className="truncate text-ink-2">{replying.text}</p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                className="size-11 shrink-0"
+                aria-label="Don't reply: write to the team"
+                title="Don't reply"
+                onClick={() => {
+                  setReplying(null);
+                  writeNow();
+                }}
+              >
+                <X aria-hidden="true" />
+              </Button>
+            </div>
+          )}
           <label htmlFor={`${id}-new`} className="sr-only">
-            Write to the team
+            {replying ? `Reply to ${replying.name}: ${replying.text}` : "Write to the team"}
           </label>
           <RefTextarea
             id={`${id}-new`}
@@ -698,53 +768,6 @@ function Divider({ children, strong }: { children: string; strong?: boolean }) {
   );
 }
 
-/** The answers to a message (#538): a long thread's earlier ones are opened on demand. */
-function Answers({
-  answers,
-  wanted,
-  children,
-}: {
-  answers: readonly TeamMessage[];
-  /** A message linked or gone to: shown even when it would be folded. */
-  wanted: string | null;
-  children: (m: TeamMessage, before: TeamMessage | undefined) => ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const { folded, shown } = foldAnswers(answers);
-  // Opened for it once, so it can be folded again (#542 review).
-  const [openedFor, setOpenedFor] = useState<string | null>(null);
-  const found = folded.some((a) => a.id === wanted) ? wanted : null;
-  if (found && found !== openedFor) {
-    setOpenedFor(found);
-    setOpen(true);
-  }
-  if (answers.length === 0) return null;
-  return (
-    <div className="ml-4 flex flex-col gap-1 border-l-2 border-border pl-2 sm:ml-9">
-      {folded.length > 0 && (
-        <Button
-          type="button"
-          variant="ghost"
-          className="min-h-11 self-start px-2 text-primary"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          {open ? "Hide" : "Show"} {folded.length} earlier answers
-        </Button>
-      )}
-      <ol aria-label="Answers" className="flex flex-col gap-1 [@media(hover:none)]:gap-2">
-        {/* Folded ones are only hidden, and not while one has a form open: what's typed in it stays
-            when others' answers fold it (#542 review). */}
-        {[...folded, ...shown].map((a, i) => (
-          <li key={a.id} className={cn(i < folded.length && !open && "hidden has-[form]:block")}>
-            {children(a, i === folded.length ? undefined : answers[i - 1])}
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-}
-
 /**
  * One message as a chat bubble (#614): as big as its words, yours on the right, its time in the
  * corner. What you can do with it is in one menu beside it; React and Reply show on hover too.
@@ -752,7 +775,8 @@ function Answers({
 function Message({
   m,
   remindAt,
-  dated,
+  quoted,
+  onGo,
   carriesOn: runs,
   group,
   me,
@@ -770,8 +794,9 @@ function Message({
   m: TeamMessage;
   /** When your reminder about it comes; null with none. */
   remindAt: string | null;
-  /** Its time with the day. */
-  dated: boolean;
+  /** What it answers (#623): shown above its words, and gone to when pressed. */
+  quoted: TeamMessage | "gone" | null;
+  onGo: (m: TeamMessage) => void;
   /** It follows one of the same person's: no name or picture again. */
   carriesOn: boolean;
   group: string;
@@ -785,17 +810,18 @@ function Message({
   ctx: ReturnType<typeof refContext>;
   refTeam: RefTeam;
   onChanged: () => void;
-  onReply: (text: string) => Promise<boolean>;
+  /** Answers it, in the box at the bottom. */
+  onReply: () => void;
 }) {
   const id = useId();
-  const [mode, setMode] = useState<"read" | "reply" | "edit">("read");
+  const [mode, setMode] = useState<"read" | "edit">("read");
   const [text, setText] = useState("");
-  // Files on an edit or a reply (#506): the box shown is the one they go in.
+  // Files on an edit (#506).
   const attach = useAttach({
     group,
     text,
     onAttached: (md) => setText((t) => withLine(t, md)),
-    // A reply and an edit share the box: an upload for one never lands in the other.
+    // An upload for an edit since left never lands in the next.
     session: mode,
   });
   const [status, setStatus] = useState("");
@@ -881,9 +907,11 @@ function Message({
       {text}
     </Button>
   );
+  // The menu closing leaves the keyboard in the box below, where the answer is written.
+  const replied = useRef(false);
   const reply = () => {
-    setText("");
-    setMode("reply");
+    replied.current = true;
+    onReply();
   };
   return (
     <article
@@ -912,6 +940,27 @@ function Message({
         )}
       >
         {!mine && !runs && <p className="text-[0.8125rem] font-semibold text-primary">{name}</p>}
+        {quoted === "gone" ? (
+          <p className="my-0.5 border-l-2 border-border pl-2 text-[0.8125rem] text-ink-2 italic">
+            Answers a deleted message
+          </p>
+        ) : (
+          quoted && (
+            <button
+              type="button"
+              className="relative my-0.5 flex w-full max-w-[68ch] cursor-pointer flex-col rounded-r-md border-l-2 border-primary bg-primary/10 px-2 py-0.5 text-left text-[0.8125rem] before:absolute before:inset-x-0 before:-inset-y-0.5 focus-visible:outline-2 focus-visible:outline-ring"
+              onClick={() => onGo(quoted)}
+            >
+              <span className="sr-only">Answers, go to message from </span>
+              <span className="max-w-full truncate font-semibold text-accent-foreground">
+                {personOf(quoted.author)?.name ?? "Someone who's left"}
+              </span>
+              <span className="max-w-full truncate text-ink-2">
+                {reminderExcerpt(quoted.text) || "(no text)"}
+              </span>
+            </button>
+          )
+        )}
         {mode === "edit" ? (
           <form
             className="flex flex-col gap-2"
@@ -978,7 +1027,7 @@ function Message({
                 </>
               )}
               <span title={new Date(m.createdAt).toLocaleString("en-GB")}>
-                {dated ? when(m.createdAt) : timeOf(m.createdAt)}
+                {timeOf(m.createdAt)}
                 <Edited at={m.editedAt} />
               </span>
             </span>
@@ -990,60 +1039,13 @@ function Message({
             {reactionRow(false)}
           </div>
         )}
-        {mode === "reply" && (
-          <form
-            className="mt-3 flex flex-col gap-2 border-t border-muted pt-3"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (!text.trim() || busy || attach.busy) return;
-              setBusy(true);
-              const ok = await onReply(text.trim());
-              setBusy(false);
-              if (ok) setMode("read");
-            }}
-          >
-            <label htmlFor={`${id}-reply`} className="text-sm font-semibold">
-              Reply to {name}
-            </label>
-            <RefTextarea
-              id={`${id}-reply`}
-              value={text}
-              onChange={setText}
-              choices={refTeam.myChoices}
-              people={refTeam.peopleChoices}
-              groupPath={group}
-              maxLength={TEAM_MESSAGE_MAX}
-              compact
-              onFiles={attach.onFiles}
-            />
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="submit"
-                className="min-h-11"
-                disabled={busy || attach.busy || !text.trim()}
-              >
-                Reply
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="min-h-11"
-                onClick={() => setMode("read")}
-              >
-                Cancel
-              </Button>
-              {attach.button}
-              <RefineText group={group} kind="team" text={text} ctx={ctx} onUse={setText} />
-            </div>
-          </form>
-        )}
         {/* Always there, so a screen reader reads what's put in it. */}
         <p aria-live="polite" className={cn("text-sm text-warn-ink", status && "mt-2")}>
           {status}
         </p>
       </div>
       {mode === "read" && (
-        <span className="-my-1 flex shrink-0 items-center">
+        <span className={cn("-my-1 flex shrink-0 items-center", !mine && "flex-row-reverse")}>
           {/* With a mouse, the two used most, on hover or focus; touch has them in the menu. */}
           <span className="hidden opacity-0 group-focus-within/m:opacity-100 group-hover/m:opacity-100 has-[[data-state=open]]:opacity-100 sm:[@media(hover:hover)]:flex">
             {groups.length === 0 && reactionRow(true)}
@@ -1069,7 +1071,8 @@ function Message({
               aria-label={`What you can do with ${what}`}
               // To a form that just opened, if one did; else back to the button.
               onCloseAutoFocus={(e) => {
-                if (was.current !== "read") e.preventDefault();
+                if (was.current !== "read" || replied.current) e.preventDefault();
+                replied.current = false;
               }}
             >
               {!off && (

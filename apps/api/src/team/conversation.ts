@@ -41,7 +41,11 @@ const listRoute = createRoute({
       }),
       limit: z.coerce.number().int().min(1).max(100).optional().meta({
         description:
-          "At most this many messages to the team, the newest, each with all its answers (#538); without, all of them",
+          "At most this many, the newest (#538): messages to the team, each with all its answers, or single messages (`by`); without, all of them",
+      }),
+      by: z.enum(["thread", "message"]).default("thread").meta({
+        description:
+          "What a page counts: threads, each with all its answers, or single messages in the order written, answers too (#623)",
       }),
       before: cursor.optional().meta({
         description: "The ones before a page: its `start`",
@@ -206,23 +210,39 @@ export function registerConversationRoutes(
       const { store } = availability;
       const linked = q.message ? await stored(store.teamMessage(team.group.id, q.message)) : null;
       const milestone = linked?.milestone ?? q.milestone ?? null;
+      const single = q.by === "message";
       const readPage = async () => {
-        const page = threadPage(await store.teamThreads(team.group.id, milestone), {
+        const page = threadPage(await store.teamThreads(team.group.id, milestone, single), {
           limit: q.limit,
           before: q.before,
           from: q.from,
-          thread: linked ? (linked.replyTo ?? linked.id) : undefined,
+          thread: linked ? (single ? linked.id : (linked.replyTo ?? linked.id)) : undefined,
         });
-        const messages = await store.teamMessages(team.group.id, { threads: page.ids });
-        return { start: page.start, hasOlder: page.hasOlder, messages };
+        const messages = await store.teamMessages(
+          team.group.id,
+          single ? { ids: page.ids } : { threads: page.ids },
+        );
+        // What these answer, when it's further back: for its name and start.
+        const here = new Set(page.ids);
+        const wanted = single
+          ? [
+              ...new Set(
+                messages.flatMap((m) => (m.quotes && !here.has(m.quotes) ? [m.quotes] : [])),
+              ),
+            ]
+          : [];
+        const quoted = wanted.length
+          ? await store.teamMessages(team.group.id, { ids: wanted })
+          : [];
+        return { start: page.start, hasOlder: page.hasOlder, messages, quoted };
       };
-      const [{ start, hasOlder, messages }, pinned, settings] = await Promise.all([
+      const [{ start, hasOlder, messages, quoted }, pinned, settings] = await Promise.all([
         stored(readPage()),
         stored(availability.store.pinnedTeamMessages(team.group.id)),
         settingsOf(availability, team),
       ]);
       const ids = new Set(
-        [...messages, ...pinned].flatMap((m) => [
+        [...messages, ...quoted, ...pinned].flatMap((m) => [
           m.author,
           ...(m.pinned ? [m.pinned.by] : []),
           ...m.reactions.flatMap((r) => r.authors),
@@ -233,6 +253,7 @@ export function registerConversationRoutes(
           group: team.group,
           milestone,
           messages,
+          quoted,
           start,
           hasOlder,
           pinned,
@@ -315,7 +336,7 @@ export function registerConversationRoutes(
     const input = c.req.valid("json");
     try {
       const { team, me } = await availability.directory.team(session, group, { fresh: true });
-      // One level: an answer to an answer answers the first.
+      // Threads have one level: an answer to an answer is in the first's, and quotes its own (#623).
       const parent = input.replyTo
         ? await stored(availability.store.teamMessage(team.group.id, input.replyTo))
         : null;
@@ -330,6 +351,7 @@ export function registerConversationRoutes(
           milestone: root ? root.milestone : input.milestone,
           text: input.text,
           replyTo: root?.id ?? null,
+          quotes: parent?.id ?? null,
         }),
       );
       if (!saved) throw new Error("The message wasn't saved");

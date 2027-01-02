@@ -3314,6 +3314,54 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect((await read({ before: "yesterday" })).status).toBe(400);
   });
 
+  it("pages the conversation by message, with what answers quote (#623)", async () => {
+    const { as } = await setup();
+    const path = "/api/v1/team-conversation/messages";
+    const post = async (who: Who, text: string, replyTo: string | null = null) =>
+      (await as(who).send("POST", `${path}?group=my-team`, { text, replyTo })).json();
+    const first = await post("jordan", "First");
+    const second = await post("sam", "Second");
+    const answer = await post("sam", "Answer", first.id);
+    const deeper = await post("alex", "Answer to the answer", answer.id);
+    // In the first's thread, quoting the one it answers.
+    expect(answer).toMatchObject({ replyTo: first.id, quotes: first.id });
+    expect(deeper).toMatchObject({ replyTo: first.id, quotes: answer.id });
+    const read = async (q: Record<string, string>) => {
+      const body = await (
+        await as("sam").get(
+          `/api/v1/team-conversation?${new URLSearchParams({ group: "my-team", ...q })}`,
+        )
+      ).json();
+      const texts = (x: { text: string }[]) => x.map((m) => m.text);
+      return { ...body, texts: texts(body.messages), quotedTexts: texts(body.quoted) };
+    };
+    const page = await read({ by: "message", limit: "2" });
+    expect(page).toMatchObject({
+      texts: ["Answer", "Answer to the answer"],
+      quotedTexts: ["First"],
+      hasOlder: true,
+    });
+    // Whoever wrote what's quoted is named too.
+    expect(page.people.map((p: { username: string }) => p.username)).toContain("jordan");
+    expect(await read({ by: "message", limit: "2", before: page.start })).toMatchObject({
+      texts: ["First", "Second"],
+      quotedTexts: [],
+      hasOlder: false,
+    });
+    // Back to a message, and no further: not to its thread.
+    expect((await read({ by: "message", limit: "1", message: second.id })).texts).toEqual([
+      "Second",
+      "Answer",
+      "Answer to the answer",
+    ]);
+    // By thread, as before.
+    expect(await read({ limit: "1" })).toMatchObject({ texts: ["Second"], quotedTexts: [] });
+    // What was quoted is deleted: still in the thread, quoting nothing.
+    await as("sam").send("DELETE", `${path}/${answer.id}?group=my-team`);
+    const left = (await read({ by: "message" })).messages.at(-1);
+    expect(left).toMatchObject({ replyTo: first.id, quotes: null });
+  });
+
   it("keeps a team conversation: messages, answers, mentions, reactions (#323)", async () => {
     const { as, store } = await setup();
     const q = "?group=my-team";

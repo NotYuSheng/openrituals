@@ -114,14 +114,15 @@ interface TeamMessageRow {
   milestone_id: string | null;
   text: string;
   reply_to: string | null;
+  quote_id: string | null;
   created_at: Date;
   edited_at: Date | null;
   pinned_by: string | null;
   pinned_at: Date | null;
   reactions: { emoji: string; authors: (string | number)[] }[] | null;
 }
-const TEAM_MESSAGE_COLUMNS = `m.id, m.author_id, m.milestone_id, m.text, m.reply_to, m.created_at,
-  m.edited_at, m.pinned_by, m.pinned_at, (select json_agg(json_build_object('emoji', g.emoji, 'authors', g.authors)
+const TEAM_MESSAGE_COLUMNS = `m.id, m.author_id, m.milestone_id, m.text, m.reply_to, m.quote_id,
+  m.created_at, m.edited_at, m.pinned_by, m.pinned_at, (select json_agg(json_build_object('emoji', g.emoji, 'authors', g.authors)
     order by g.first) from (select emoji, json_agg(author_id order by created_at) as authors,
     min(created_at) as first from team_message_reactions where message_id = m.id
     group by emoji) g) as reactions`;
@@ -131,6 +132,7 @@ const fromTeamMessageRow = (r: TeamMessageRow): TeamMessage => ({
   milestone: r.milestone_id,
   text: r.text,
   replyTo: r.reply_to,
+  quotes: r.quote_id,
   reactions: (r.reactions ?? []).map((x) => ({ emoji: x.emoji, authors: x.authors.map(Number) })),
   createdAt: r.created_at.toISOString(),
   editedAt: r.edited_at?.toISOString() ?? null,
@@ -603,7 +605,8 @@ export interface AvailabilityStore {
   /**
    * A team's conversation (#323), oldest first: a sprint's messages (and those in no sprint),
    * or those written from–to
-   * (inclusive dates, UTC), or those in some threads (by their first message, #538), or all.
+   * (inclusive dates, UTC), or those in some threads (by their first message, #538), or
+   * some by ID (#623), or all.
    */
   teamMessages(
     groupId: number,
@@ -612,10 +615,14 @@ export interface AvailabilityStore {
       from?: string;
       to?: string;
       threads?: readonly string[];
+      ids?: readonly string[];
     },
   ): Promise<TeamMessage[]>;
-  /** The messages that start a thread, oldest first (#538): a sprint's (and no sprint's), or all. */
-  teamThreads(groupId: number, milestone: string | null): Promise<ThreadStart[]>;
+  /**
+   * The messages that start a thread, oldest first (#538): a sprint's (and no sprint's), or all.
+   * With `every`, answers too (#623): each message on its own.
+   */
+  teamThreads(groupId: number, milestone: string | null, every?: boolean): Promise<ThreadStart[]>;
   teamMessage(groupId: number, id: string): Promise<TeamMessage | null>;
   /** A team's pinned messages (#520), whatever the sprint; newest pin first. */
   pinnedTeamMessages(groupId: number): Promise<TeamMessage[]>;
@@ -637,6 +644,8 @@ export interface AvailabilityStore {
       milestone: string | null;
       text: string;
       replyTo: string | null;
+      /** Exactly which it answers, within the thread (#623); without, `replyTo`. */
+      quotes?: string | null;
       id?: string;
       createdAt?: string;
     },
@@ -1967,10 +1976,10 @@ export class PgAvailabilityStore implements AvailabilityStore {
     return res.count;
   }
 
-  async teamThreads(groupId: number, milestone: string | null) {
+  async teamThreads(groupId: number, milestone: string | null, every = false) {
     const rows = await this.sql<{ id: string; created_at: Date }[]>`
       select id, created_at from team_messages
-      where group_id = ${groupId} and reply_to is null
+      where group_id = ${groupId} and (${every} or reply_to is null)
         and (${milestone}::text is null or milestone_id = ${milestone} or milestone_id is null)
       order by created_at, id`;
     return rows.map((r) => ({ id: r.id, createdAt: r.created_at.toISOString() }));
@@ -1983,19 +1992,22 @@ export class PgAvailabilityStore implements AvailabilityStore {
       from?: string;
       to?: string;
       threads?: readonly string[];
+      ids?: readonly string[];
     },
   ) {
     const by = which.threads
       ? this
           .sql`and (m.id = any(${[...which.threads]}::uuid[]) or m.reply_to = any(${[...which.threads]}::uuid[]))`
-      : which.milestone !== undefined && which.milestone !== null
-        ? // A sprint's, and those in no sprint (which belong to every one).
-          this.sql`and (m.milestone_id = ${which.milestone} or m.milestone_id is null)`
-        : which.from && which.to
-          ? // Dates in UTC, whatever the database's time zone.
-            this
-              .sql`and (m.created_at at time zone 'UTC')::date between ${which.from}::date and ${which.to}::date`
-          : this.sql``;
+      : which.ids
+        ? this.sql`and m.id = any(${[...which.ids]}::uuid[])`
+        : which.milestone !== undefined && which.milestone !== null
+          ? // A sprint's, and those in no sprint (which belong to every one).
+            this.sql`and (m.milestone_id = ${which.milestone} or m.milestone_id is null)`
+          : which.from && which.to
+            ? // Dates in UTC, whatever the database's time zone.
+              this
+                .sql`and (m.created_at at time zone 'UTC')::date between ${which.from}::date and ${which.to}::date`
+            : this.sql``;
     const rows = await this.sql<TeamMessageRow[]>`
       select ${this.sql.unsafe(TEAM_MESSAGE_COLUMNS)} from team_messages m
       where m.group_id = ${groupId} ${by}
@@ -2059,15 +2071,18 @@ export class PgAvailabilityStore implements AvailabilityStore {
       milestone: string | null;
       text: string;
       replyTo: string | null;
+      quotes?: string | null;
       id?: string;
       createdAt?: string;
     },
   ) {
     const [row] = await this.sql<{ id: string }[]>`
-      insert into team_messages (id, group_id, milestone_id, author_id, text, reply_to, created_at)
+      insert into team_messages (id, group_id, milestone_id, author_id, text, reply_to, quote_id, created_at)
       values (coalesce(${m.id ?? null}::uuid, gen_random_uuid()), ${groupId}, ${m.milestone},
         ${m.author}, ${m.text},
         (select id from team_messages where id = ${m.replyTo}::uuid and group_id = ${groupId}),
+        (select id from team_messages
+          where id = ${m.quotes ?? m.replyTo}::uuid and group_id = ${groupId}),
         coalesce(${m.createdAt ?? null}::timestamptz, now()))
       on conflict (id) do nothing
       returning id`;
@@ -2395,8 +2410,9 @@ export class PgAvailabilityStore implements AvailabilityStore {
       // A message before what answers it; its reactions after it (#323).
       for (const m of messages) {
         const rows = await q`
-          insert into team_messages (id, group_id, milestone_id, author_id, text, reply_to, created_at)
+          insert into team_messages (id, group_id, milestone_id, author_id, text, reply_to, quote_id, created_at)
           values (${m.id}::uuid, ${groupId}, ${m.milestone}, ${m.author}, ${m.text},
+            (select id from team_messages where id = ${m.replyTo}::uuid and group_id = ${groupId}),
             (select id from team_messages where id = ${m.replyTo}::uuid and group_id = ${groupId}),
             ${m.createdAt}::timestamptz)
           on conflict (id) do nothing returning 1`;
@@ -3432,9 +3448,9 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       })),
     };
   }
-  async teamThreads(groupId: number, milestone: string | null) {
+  async teamThreads(groupId: number, milestone: string | null, every = false) {
     return (await this.teamMessages(groupId, { milestone }))
-      .filter((m) => !m.replyTo)
+      .filter((m) => every || !m.replyTo)
       .map((m) => ({ id: m.id, createdAt: m.createdAt }));
   }
   async teamMessages(
@@ -3444,6 +3460,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       from?: string;
       to?: string;
       threads?: readonly string[];
+      ids?: readonly string[];
     },
   ) {
     return (
@@ -3453,11 +3470,13 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
             m.groupId === groupId &&
             (which.threads
               ? which.threads.includes(m.replyTo ?? m.id)
-              : which.milestone !== undefined && which.milestone !== null
-                ? m.milestone === which.milestone || m.milestone === null
-                : which.from && which.to
-                  ? m.createdAt.slice(0, 10) >= which.from && m.createdAt.slice(0, 10) <= which.to
-                  : true),
+              : which.ids
+                ? which.ids.includes(m.id)
+                : which.milestone !== undefined && which.milestone !== null
+                  ? m.milestone === which.milestone || m.milestone === null
+                  : which.from && which.to
+                    ? m.createdAt.slice(0, 10) >= which.from && m.createdAt.slice(0, 10) <= which.to
+                    : true),
         )
         // Same millisecond: in the order written (a stable sort), never by the random ID.
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
@@ -3499,23 +3518,23 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       milestone: string | null;
       text: string;
       replyTo: string | null;
+      quotes?: string | null;
       id?: string;
       createdAt?: string;
     },
   ) {
     const id = m.id ?? crypto.randomUUID();
     if (this.#teamMessages.some((x) => x.id === id)) return null;
-    const replyTo =
-      m.replyTo && this.#teamMessages.some((x) => x.groupId === groupId && x.id === m.replyTo)
-        ? m.replyTo
-        : null;
+    const there = (x: string | null) =>
+      this.#teamMessages.some((t) => t.groupId === groupId && t.id === x) ? x : null;
     this.#teamMessages.push({
       id,
       groupId,
       author: m.author,
       milestone: m.milestone,
       text: m.text,
-      replyTo,
+      replyTo: there(m.replyTo),
+      quotes: there(m.quotes ?? m.replyTo),
       // In UTC, as Postgres keeps it, so dates and order agree.
       createdAt: new Date(m.createdAt ?? Date.now()).toISOString(),
       editedAt: null,
@@ -3534,7 +3553,10 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     const i = this.#teamMessages.findIndex((x) => x.groupId === groupId && x.id === id);
     if (i < 0) return false;
     this.#teamMessages.splice(i, 1);
-    for (const m of this.#teamMessages) if (m.replyTo === id) m.replyTo = null;
+    for (const m of this.#teamMessages) {
+      if (m.replyTo === id) m.replyTo = null;
+      if (m.quotes === id) m.quotes = null;
+    }
     for (let j = this.#teamReactions.length - 1; j >= 0; j--) {
       if (this.#teamReactions[j]?.messageId === id) this.#teamReactions.splice(j, 1);
     }

@@ -279,7 +279,8 @@ last read the current sprint's (checked every 30 seconds while the tab is shown,
 half-written message is kept while the app is open. Links to a message (`?message=`) open the
 page; old ones to Today or Standup are sent there:
 `GET /api/v1/team-conversation` (`milestone` for one sprint), `POST …/messages` (Markdown up to
-10000 characters, `replyTo` to answer; one level, so an answer to an answer answers the first),
+10000 characters, `replyTo` to answer; threads have one level, so an answer to an answer is in the first's thread,
+and `quotes` says exactly which it answers),
 `PATCH` and `DELETE …/messages/{id}` (yours; a lead can delete any, and answers stay), and
 `PUT …/messages/{id}/reactions` (the team's reaction emoji). @mentions get a `team_mention`
 notification and the author of the message answered a `team_reply`, each linking to the
@@ -291,6 +292,9 @@ nobody).
 **The conversation's panel** (#538). `GET /api/v1/team-conversation` gives whole threads, newest last:
 `limit` how many, `before` (a page's `start`) the ones before it, `from` to read again all that's
 loaded, `message` to reach back to a linked one in its own sprint. Without any, it gives everything.
+`by=message` counts single messages instead, in the order written, with what they answer from further
+back in `quoted` (#623): the panel reads it so. Reply there is written in the box at the bottom, and an
+answer shows what it quotes, which goes to it.
 The page scrolls in a panel of its own that keeps the reader's place as messages arrive
 (`useMessageScroll`). Up to where you've read is kept in the browser only.
 

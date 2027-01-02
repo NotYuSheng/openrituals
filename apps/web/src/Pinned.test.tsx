@@ -13,6 +13,7 @@ const m = (id: string, text: string): TeamMessage => ({
   milestone: null,
   text,
   replyTo: null,
+  quotes: null,
   reactions: [],
   createdAt: "2026-11-23T09:00:00Z",
   editedAt: null,
