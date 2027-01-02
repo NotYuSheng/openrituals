@@ -129,7 +129,7 @@ export function TeamConversationPanel({
   milestone,
   current = milestone,
   title = null,
-  onCurrent,
+  onShown,
   me,
   lead,
   refTeam,
@@ -159,8 +159,8 @@ export function TeamConversationPanel({
   current?: string | null;
   /** The shown sprint's name, when it isn't the current one. */
   title?: string | null;
-  /** A message was written to the current sprint while another was shown. */
-  onCurrent?: () => void;
+  /** It went to another sprint by itself (a linked or pinned message, one just posted): the picker follows. */
+  onShown?: (sprint: string | null) => void;
   me: number;
   lead: boolean;
   refTeam: RefTeam;
@@ -193,19 +193,23 @@ export function TeamConversationPanel({
     },
     [replyKey, answerKey, plainKey],
   );
-  /** Answers a message, or none: what's in the box stays in it. */
+  /**
+   * Answers a message, or none: what's in the box stays in it. Not over other text kept there, and
+   * a message to everyone isn't taken for an answer in an earlier sprint (#628 review).
+   */
   const setReplying = useCallback(
     (r: Replying | null) => {
-      const answering = Boolean(unsent.get(replyKey));
-      if (answering !== Boolean(r)) {
+      if (Boolean(unsent.get(replyKey)) !== Boolean(r)) {
         const [from, to] = r ? [plainKey, answerKey] : [answerKey, plainKey];
-        const text = [unsent.get(to), unsent.get(from)].filter(Boolean).join("\n\n");
-        setUnsent(from, "");
-        setUnsent(to, text);
+        const text = unsent.get(from);
+        if (text && !unsent.get(to) && (!r || shown === current)) {
+          setUnsent(from, "");
+          setUnsent(to, text);
+        }
       }
       setUnsent(replyKey, r ? JSON.stringify(r) : "");
     },
-    [replyKey, answerKey, plainKey],
+    [replyKey, answerKey, plainKey, shown, current],
   );
   const form = useRef<HTMLFormElement>(null);
   const writeNow = () =>
@@ -240,6 +244,8 @@ export function TeamConversationPanel({
   // The sprint shown now: a reply for one shown before is dropped (#484 review).
   const shownNow = useRef(shown);
   shownNow.current = shown;
+  const tellShown = useRef(onShown);
+  tellShown.current = onShown;
   // Others' messages since you were last at the end, and since your last visit.
   const [seen, setSeen] = useState<string | null>(null);
   const [leftOff, setLeftOff] = useState<string | null>(null);
@@ -263,6 +269,8 @@ export function TeamConversationPanel({
   useEffect(() => {
     if (was.current === milestone) return;
     was.current = milestone;
+    // The picker following what's shown already (#627): the message gone to is still wanted.
+    if (milestone === shownNow.current) return;
     reach.current = null;
     setTarget(null);
     show(milestone);
@@ -298,6 +306,7 @@ export function TeamConversationPanel({
         if (message && v.milestone && v.milestone !== shown) {
           show(v.milestone);
           reach.current = message;
+          tellShown.current?.(v.milestone);
           return;
         }
         start.current = v.start;
@@ -308,6 +317,9 @@ export function TeamConversationPanel({
       });
   }, [group, shown, show]);
   useEffect(load, [load]);
+  // After a write, the sprint shown by then is read again.
+  const loadNow = useRef(load);
+  loadNow.current = load;
   const loadOlder = async () => {
     const before = start.current;
     if (!before || olderBusy) return;
@@ -431,22 +443,31 @@ export function TeamConversationPanel({
         milestone: replyTo ? shown : current,
         replyTo,
       });
-      // Written while reading an earlier sprint: shown where it went.
-      if (!replyTo && shownNow.current !== current) {
+      const here = shownNow.current === shown;
+      // Written while reading an earlier sprint: shown where it went, unless you've since moved
+      // on, or are answering or editing there (#628 review).
+      if (here && !replyTo && shown !== current) {
+        const editing = [
+          ...(list.current?.querySelectorAll<HTMLTextAreaElement>("article textarea") ?? []),
+        ].some((t) => t.value.trim());
+        if (editing || replyNow()) {
+          setStatus("Posted in the current sprint's conversation.");
+          return true;
+        }
         reach.current = null;
         setTarget(null);
         show(current);
-        onCurrent?.();
+        tellShown.current?.(current);
         return true;
       }
       // Your own message is shown, wherever you'd scrolled to.
-      toEnd();
-      load();
+      if (here) toEnd();
+      loadNow.current();
       return true;
     } catch (err) {
       setStatus((err as Error).message);
       // What it answers may have been deleted: shown as it is now.
-      if (replyTo) load();
+      if (replyTo) loadNow.current();
       return false;
     } finally {
       setBusy(false);
@@ -463,7 +484,10 @@ export function TeamConversationPanel({
   /** To a message, pinned or quoted: in its own sprint, and further back than what's loaded. */
   const goTo = (m: Pick<TeamMessage, "id" | "milestone">) => {
     const elsewhere = m.milestone && m.milestone !== shown;
-    if (elsewhere) show(m.milestone);
+    if (elsewhere) {
+      show(m.milestone);
+      onShown?.(m.milestone);
+    }
     if (elsewhere || !messages.some((x) => x.id === m.id)) {
       reach.current = m.id;
       // Another sprint is read by being shown.
@@ -555,8 +579,8 @@ export function TeamConversationPanel({
       )}
       {shown === milestone && milestone !== current && (
         <p className="text-sm text-muted-foreground">
-          {title ?? "An earlier sprint"}'s conversation, from the day shown. You can answer and
-          react here; a new message goes to the current sprint's conversation.
+          {title ?? "An earlier sprint"}'s conversation. You can answer and react here; a new
+          message goes to the current sprint's.
         </p>
       )}
       {shown !== milestone && (
@@ -691,14 +715,17 @@ export function TeamConversationPanel({
           // Not while a file is still uploading (#515 review): its link isn't in yet.
           if (attachNew.busy) return;
           const sent = draft;
-          const answered = replyKept;
-          const within = e.currentTarget;
-          if (!sent.trim() || !(await post(sent.trim(), replying?.id ?? null))) return;
-          // Only what was sent (#624 review): another reply may have been started meanwhile.
-          if (unsentNow() === sent) setDraft("");
-          if (replyNow() === answered) setReplying(null);
-          const at = document.activeElement;
-          if (!at || at === document.body || within.contains(at)) writeNow();
+          if (!sent.trim() || busy) return;
+          const kept = replyKept;
+          // Out of the box at once (#628 review): what's written or chosen meanwhile is another
+          // message. Back in it if this one fails.
+          setDraft("");
+          setUnsent(replyKey, "");
+          writeNow();
+          if (await post(sent.trim(), replying?.id ?? null)) return;
+          const key = kept ? answerKey : plainKey;
+          setUnsent(key, [sent, unsent.get(key)].filter(Boolean).join("\n\n"));
+          if (kept && !unsent.get(replyKey)) setUnsent(replyKey, kept);
         }}
       >
         {replying && (
