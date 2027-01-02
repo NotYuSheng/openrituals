@@ -1,4 +1,10 @@
-import { isAttachmentLink, linkRefs, type RefContext, refContextFor } from "@openrituals/shared";
+import {
+  isAttachmentLink,
+  linkRefs,
+  markdownFileName,
+  type RefContext,
+  refContextFor,
+} from "@openrituals/shared";
 import { Paperclip } from "lucide-react";
 import {
   createContext,
@@ -13,6 +19,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { cn } from "@/lib/utils";
+import { MarkdownFile } from "./MarkdownFile.js";
 import { RefTitleText } from "./RefTitle.js";
 
 /** The bit of a Markdown tree this file touches. */
@@ -107,7 +114,16 @@ const COMPONENTS: Components = {
         </a>
       );
     }
-    // A file attached here (#506): a paperclip and its name; it downloads.
+    // An attached Markdown file (#637) opens in the app, to read or present.
+    const file = href && markdownFileName(href);
+    if (file) {
+      return (
+        <FileFor href={href} name={file}>
+          {children}
+        </FileFor>
+      );
+    }
+    // Any other file attached here (#506): a paperclip and its name; it downloads.
     if (href && isAttachmentLink(href)) {
       return (
         <a href={href} className={cn(link, "inline-flex items-center gap-1")}>
@@ -154,7 +170,11 @@ const COMPONENTS: Components = {
         <span className="sr-only">{checked ? "Done: " : "To do: "}</span>
       </span>
     ) : null,
-  ol: ({ children }) => <ol className="list-decimal pl-5">{children}</ol>,
+  ol: ({ children, start }) => (
+    <ol start={start} className="list-decimal pl-5">
+      {children}
+    </ol>
+  ),
   blockquote: ({ children }) => (
     <blockquote className="flex flex-col gap-3 border-l-4 border-border pl-3 text-muted-foreground">
       {children}
@@ -191,10 +211,97 @@ const COMPONENTS: Components = {
   hr: () => <hr className="border-border" />,
 };
 
-/** The team whose GitLab a reference's title is read from (#221). */
-const RefGroup = createContext<string | null>(null);
+/** A file's own headings, under the reading view's title. */
+const FILE_HEADING = "font-bold leading-snug";
+
+/**
+ * A whole file (#637) rather than a few lines someone typed: real headings, in sizes, and links
+ * that only work where the file came from (other files, its own sections) as plain text.
+ */
+const FILE_COMPONENTS: Components = {
+  ...COMPONENTS,
+  a: (props) => {
+    const { href, children, className, node: _, ...rest } = props;
+    if ("data-footnote-ref" in props || "data-footnote-backref" in props) {
+      return (
+        <a
+          href={href}
+          {...rest}
+          className={link}
+          onClick={(e) => {
+            // Moved to here, not by the address: a changed address closes some panels behind it.
+            e.preventDefault();
+            const to = document.getElementById(decodeURIComponent(href?.slice(1) ?? ""));
+            if (to && to.tabIndex < 0) to.tabIndex = -1;
+            to?.scrollIntoView({ block: "center" });
+            to?.focus({ preventScroll: true });
+          }}
+        >
+          {children}
+        </a>
+      );
+    }
+    if (!(href && (/^(https?:|mailto:)/i.test(href) || isAttachmentLink(href)))) {
+      return <span className={className}>{children}</span>;
+    }
+    const A = COMPONENTS.a as (p: typeof props) => ReactNode;
+    return A(props);
+  },
+  img: (props) => {
+    const src = typeof props.src === "string" ? props.src : "";
+    if (!/^https?:/i.test(src) && !isAttachmentLink(src)) {
+      return <span className="text-muted-foreground">[Image: {props.alt || src}]</span>;
+    }
+    const Img = COMPONENTS.img as (p: typeof props) => ReactNode;
+    return Img(props);
+  },
+  table: ({ children }) => (
+    // Focusable, so a wide table can be scrolled by keyboard.
+    <section aria-label="Table" tabIndex={0} className="overflow-x-auto">
+      <table className="w-full border-collapse [&_td]:border [&_td]:border-border [&_td]:px-3 [&_td]:py-1.5 [&_td]:align-top [&_th]:border [&_th]:border-border [&_th]:bg-muted [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left">
+        {children}
+      </table>
+    </section>
+  ),
+  h1: ({ children }) => <h3 className={cn(FILE_HEADING, "text-[1.6em]")}>{children}</h3>,
+  h2: ({ children, className, id }) => (
+    <h4 id={id} className={cn(FILE_HEADING, "mt-3 text-[1.3em]", className)}>
+      {children}
+    </h4>
+  ),
+  h3: ({ children }) => <h5 className={cn(FILE_HEADING, "mt-2 text-[1.12em]")}>{children}</h5>,
+  h4: ({ children }) => <h6 className={cn(FILE_HEADING, "mt-1")}>{children}</h6>,
+  h5: ({ children }) => <h6 className={FILE_HEADING}>{children}</h6>,
+  h6: ({ children }) => <h6 className={FILE_HEADING}>{children}</h6>,
+};
+
+/** HTML in a file stays text (never run), but a <br> is a line break and a comment is left out. */
+export function tidyHtmlInTree(tree: MdNode): void {
+  if (!tree.children) return;
+  tree.children = tree.children.flatMap((child): MdNode[] => {
+    if (child.type !== "html") {
+      tidyHtmlInTree(child);
+      return [child];
+    }
+    const value = (child.value ?? "").replace(/<!--[\s\S]*?-->/g, "").trim();
+    if (!value) return [];
+    return /^<br\s*\/?>$/i.test(value) ? [{ type: "break" }] : [{ ...child, value }];
+  });
+}
+
+/** What the text around a reference or a file is linked with (#221). */
+const RefCtx = createContext<RefContext | null>(null);
 function TitleFor({ refText }: { refText: string }) {
-  return <RefTitleText group={useContext(RefGroup)} refText={refText} />;
+  return <RefTitleText group={useContext(RefCtx)?.groupPath ?? null} refText={refText} />;
+}
+function FileFor({ href, name, children }: { href: string; name: string; children: ReactNode }) {
+  const ctx = useContext(RefCtx);
+  // Keyed by its link: another file in its place starts closed and is read afresh.
+  return (
+    <MarkdownFile key={href} href={href} name={name} ctx={ctx}>
+      {children}
+    </MarkdownFile>
+  );
 }
 
 /** Standup text as Markdown, with #tickets, !MRs and @people linked (#179). */
@@ -202,10 +309,13 @@ export function Markdown({
   text,
   ctx,
   className,
+  file = false,
 }: {
   text: string;
   ctx: RefContext;
   className?: string;
+  /** A whole file (#637), not a few lines typed in a box. */
+  file?: boolean;
 }): ReactNode {
   // Footnote ids are this block's own, so two updates on a page never jump into each other.
   const prefix = `${useId().replace(/:/g, "")}-`;
@@ -219,21 +329,22 @@ export function Markdown({
         className,
       )}
     >
-      <RefGroup.Provider value={ctx.groupPath}>
+      <RefCtx.Provider value={ctx}>
         <ReactMarkdown
           remarkPlugins={[
             // Only ~~two~~ strikes through: people write "~2h" to mean about.
             [remarkGfm, { singleTilde: false }],
-            remarkBreaks,
+            // A file's lines are wrapped by its editor; in a box, a new line is meant.
+            file ? () => (tree) => tidyHtmlInTree(tree as MdNode) : remarkBreaks,
             // A bare #12 means the project the whole text names (#528), not just its piece.
             () => (tree) => linkRefsInTree(tree as MdNode, refContextFor(text, ctx)),
           ]}
           remarkRehypeOptions={{ clobberPrefix: prefix }}
-          components={COMPONENTS}
+          components={file ? FILE_COMPONENTS : COMPONENTS}
         >
           {text}
         </ReactMarkdown>
-      </RefGroup.Provider>
+      </RefCtx.Provider>
     </div>
   );
 }

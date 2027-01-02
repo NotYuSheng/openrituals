@@ -75,7 +75,8 @@ earlier sprint and the panel shows that sprint's, to read back, answer and react
 message goes to the current sprint's conversation: its form shows only there.
 
 A screenshot or a log helps? **Attach a file** by the box (#506), or paste or drop it in: an
-image shows as a picture that opens full size, anything else as a file to download. It works in
+image shows as a picture that opens full size, a Markdown file (.md) opens in the app to read, and
+anything else is a file to download. It works in
 updates, replies and comments, and the team conversation, where the instance has storage and the
 team allows it (Settings → Attachments says how large, how many and which kinds). Only the
 team's people can open them. Files are kept for the team's set time, then show as expired.
