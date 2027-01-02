@@ -184,7 +184,14 @@ const presentRoute = createRoute({
     query,
     body: { required: true, content: { "application/json": { schema: PresentNotesInputSchema } } },
   },
-  responses: { 200: json(SessionStateSchema, "The session, with your notes"), ...errors },
+  responses: {
+    200: json(SessionStateSchema, "The session, with your notes"),
+    409: json(
+      z.object({ error: z.string(), message: z.string() }),
+      "Your notes changed since `replaces`; nothing was saved",
+    ),
+    ...errors,
+  },
 });
 
 const closeMilestoneRoute = createRoute({
@@ -597,7 +604,20 @@ export function registerSessionRoutes(
       unfinished,
       sendBack: saved?.sendBack ?? [],
       stepsDone: saved?.stepsDone ?? [],
-      review: { ...EMPTY_REVIEW, ...saved?.review },
+      review: {
+        ...EMPTY_REVIEW,
+        ...saved?.review,
+        // Kept by user ID; the name and username are today's, in case they changed.
+        presenting: Object.fromEntries(
+          Object.entries(saved?.review?.presenting ?? {}).map(([userId, n]) => {
+            const who = team.members.find((p) => p.gitlabUserId === Number(userId));
+            return [
+              userId,
+              who ? { ...n, username: who.username, name: who.name, avatarUrl: who.avatarUrl } : n,
+            ];
+          }),
+        ),
+      },
       me: me.username,
       people: team.members.map((p) => ({ username: p.username, name: p.name })),
       exportedAt: saved?.exportedAt ?? null,
@@ -1048,7 +1068,7 @@ export function registerSessionRoutes(
     const session = c.get("session");
     if (!session || !ready()) return c.json(unauthenticated, 401);
     const { group, milestone, timeZone } = c.req.valid("query");
-    const { text } = c.req.valid("json");
+    const { text, replaces } = c.req.valid("json");
     try {
       const ctx = await asLead(session, group, milestone, false, "gitlab_change", false);
       if (!ctx) return c.json(unauthenticated, 401);
@@ -1063,15 +1083,16 @@ export function registerSessionRoutes(
       }
       const saved = await stored(d.availability.store.getSession(team.group.id, m.id));
       const now = saved ? null : await load(d, session, team, me, m, false, timeZone);
-      await stored(
+      const after = await stored(
         d.availability.store.saveSession(
           team.group.id,
           m.id,
           {
-            ...(now && { agenda: now.agenda }),
+            ...(now && { agendaIfNew: now.agenda }),
             reviewChange: {
               present: {
                 userId: me.gitlabUserId,
+                replaces,
                 value: text
                   ? {
                       username: me.username,
@@ -1087,6 +1108,16 @@ export function registerSessionRoutes(
           me.gitlabUserId,
         ),
       );
+      if ((after.review.presenting[me.gitlabUserId]?.text ?? "") !== text) {
+        return c.json(
+          {
+            error: "conflict",
+            message:
+              "Your notes were changed somewhere else since you opened them, so these weren't saved",
+          },
+          409,
+        );
+      }
       return c.json(await load(d, session, team, me, m, false, timeZone), 200);
     } catch (err) {
       const f = fail(err);

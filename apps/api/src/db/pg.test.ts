@@ -1754,6 +1754,15 @@ describe.skipIf(!url)("Postgres", () => {
     expect(fifth).toMatchObject({ sendBack: [], decisions: { "my-team/core#2": "move" } });
   });
 
+  it("gives only a session saved for the first time the agenda for new ones", async () => {
+    const store = new PgAvailabilityStore(sql);
+    const agenda = (title: string) => [{ id: "x", title, minutes: 5, steps: [] }] as never;
+    const first = await store.saveSession(932, "m1", { agendaIfNew: agenda("First") }, 2);
+    expect(first.agenda[0]?.title).toBe("First");
+    const second = await store.saveSession(932, "m1", { agendaIfNew: agenda("Second") }, 2);
+    expect(second.agenda[0]?.title).toBe("First");
+  });
+
   it("knows a file linked from someone's notes to present is in use", async () => {
     const store = new PgAvailabilityStore(sql);
     const id = crypto.randomUUID();

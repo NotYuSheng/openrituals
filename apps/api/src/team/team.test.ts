@@ -9715,8 +9715,13 @@ describe("sprint session API", () => {
       ["sam", "Show the parser"],
     ]);
     expect((await as("sam").send("POST", N, { text: "x".repeat(10_001) })).status).toBe(400);
+    // Written from notes that have changed since: refused, and what's there stays.
+    const stale = await as("sam").send("POST", N, { text: "Older", replaces: null });
+    expect(stale.status).toBe(409);
+    expect(await notes("sam")).toContainEqual(["sam", "Show the parser"]);
     await as("sam").send("POST", N, { text: "" });
     expect(await notes("sam")).toEqual([["alex", "Ask about dates"]]);
+    expect((await as("sam").send("POST", N, { text: "New", replaces: null })).status).toBe(200);
   });
 
   it("keeps each developer's recommendation for their open tickets (#417)", async () => {

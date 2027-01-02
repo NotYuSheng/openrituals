@@ -134,6 +134,11 @@ export function PeopleWork({
   const at = found >= 0 ? found : Math.max(0, Math.min(lastAt.current, people.length - 1));
   lastAt.current = at;
   const person = people[at];
+  // Whoever is shown first stays shown: someone writing notes now mustn't take their place.
+  const shown = person && key(person);
+  useEffect(() => {
+    if (picked === null && shown !== undefined) setPicked(shown);
+  }, [picked, shown]);
   const heading = useRef<HTMLHeadingElement>(null);
   const go = (i: number) => {
     const p = people[i];

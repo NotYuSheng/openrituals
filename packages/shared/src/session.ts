@@ -378,6 +378,10 @@ export type PresentNotes = z.infer<typeof PresentNotesSchema>;
 export const PresentNotesInputSchema = z
   .object({
     text: z.string().trim().max(PRESENT_NOTES_MAX).meta({ description: "Empty removes them" }),
+    replaces: z.iso.datetime({ offset: true }).nullable().optional().meta({
+      description:
+        "The `at` of the notes these were written from, null for none: refused with 409 if they've changed since. Leave it out to replace whatever is there",
+    }),
   })
   .meta({ id: "PresentNotesInput" });
 
@@ -727,7 +731,12 @@ export interface ReviewChange {
   /** A proposal added or changed (by id), or taken back (#424). */
   proposal?: ReviewProposal | { id: string; remove: true };
   /** Someone's notes to present, by their GitLab user ID; null takes them away. */
-  present?: { userId: number; value: PresentNotes | null };
+  present?: {
+    userId: number;
+    value: PresentNotes | null;
+    /** Only over the notes written at this time (null: over none); otherwise nothing changes. */
+    replaces?: string | null | undefined;
+  };
   /** A goal part's outcome or what's left (#480), by its text. */
   goalPart?: { text: string; outcome?: GoalOutcome | null | undefined; left?: string | undefined };
   /**
@@ -798,7 +807,8 @@ export function applyReview(r: Review | undefined, c: ReviewChange): Review {
     // Older records have none.
     presenting: { ...(r?.presenting ?? {}) },
   };
-  if (c.present) {
+  const there = c.present && (out.presenting[c.present.userId]?.at ?? null);
+  if (c.present && (c.present.replaces === undefined || c.present.replaces === there)) {
     if (c.present.value) out.presenting[c.present.userId] = c.present.value;
     else delete out.presenting[c.present.userId];
   }
