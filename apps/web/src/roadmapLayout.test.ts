@@ -123,11 +123,19 @@ describe("buildRoadmap", () => {
     expect(r.lanes.map((l) => l.person?.name ?? null)).toEqual(["Alex", "Sam", null]);
   });
 
-  it("leaves tickets without a due date for the tray", () => {
+  it("keeps a ticket without a due date in its row, with no bar (#625)", () => {
     const r = buildRoadmap(sprint([item(1), item(2, { dueDate: null })]), "2026-11-15");
-    expect(r.unplacedCount).toBe(1);
+    expect(r.lanes.flatMap((l) => l.undated.map((u) => [u.item.iid, u.missing]))).toEqual([
+      [2, ["due date"]],
+    ]);
     expect(r.tray.map((t) => t.item.iid)).toEqual([2]);
     expect(r.lanes.flatMap((l) => l.bars.map((b) => b.item.iid))).toEqual([1]);
+  });
+
+  it("says all an undated ticket lacks, whatever the rows are (#626 review)", () => {
+    const bare = item(1, { startDate: null, dueDate: null, assignees: [] });
+    const r = buildRoadmap(sprint([bare]), "2026-11-15", { groupBy: "project" });
+    expect(r.lanes[0]?.undated[0]?.missing).toEqual(["start date", "due date", "assignee"]);
   });
 
   it("widens to include today and bars outside the milestone, within a cap", () => {
@@ -207,10 +215,9 @@ describe("filters, grouping and the tray", () => {
   it("counts each chip", () => {
     expect(buildRoadmap(s, today).counts).toEqual({
       overdue: 1, // #1 (#5 is closed)
-      need_dates: 1, // #4 (open, no due date: listed in the tray)
-      // #2 ("status::New" isn't a status the team maps) and #3; #4 can't be on the timeline.
-      no_status: 2,
-      not_started: 1, // #2 (#3 starts in the future, #4 isn't on the timeline)
+      need_dates: 1, // #4 (open, no due date: in its row with no bar)
+      no_status: 3, // #2 ("status::New" isn't a status the team maps), #3 and #4
+      not_started: 2, // #2 and #4 (#3 starts in the future)
     });
   });
 
@@ -466,7 +473,11 @@ describe("where the due date means the day it was finished (#533)", () => {
     const logged = open(3, { timeSpent: 3600 });
     const r = build([waiting, labelled, logged]);
     expect(r.counts.need_dates).toBe(2);
-    expect(r.unplacedCount).toBe(2);
+    // In their rows, saying so; the one nobody has started isn't.
+    expect(r.lanes.flatMap((l) => l.undated.map((u) => [u.item.iid, u.missing]))).toEqual([
+      [2, ["start date"]],
+      [3, ["start date"]],
+    ]);
     expect(r.tray.map((t) => [t.item.iid, t.missing])).toEqual([
       [2, ["start date"]],
       [3, ["start date"]],
@@ -482,7 +493,7 @@ describe("where the due date means the day it was finished (#533)", () => {
     expect(isOverdue(late, today)).toBe(true);
     expect(build([late]).counts.overdue).toBe(0);
     expect(buildRoadmap(sprint([late]), today).counts.overdue).toBe(1);
-    expect(buildRoadmap(sprint([open(2)]), today).unplacedCount).toBe(1);
+    expect(buildRoadmap(sprint([open(2)]), today).lanes[0]?.undated).toHaveLength(1);
   });
 });
 
@@ -507,13 +518,17 @@ describe("a row for everyone (#573)", () => {
       people: [sam, jordan, alex, bot],
       notPeople: ["Renovate"],
       ...over,
-    }).map((l) => `${l.title} ${l.bars.length}${l.note ? `: ${l.note}` : ""}`);
+    }).map(
+      (l) =>
+        `${l.title} ${l.bars.length}${l.undated.length ? `+${l.undated.length}` : ""}${l.note ? `: ${l.note}` : ""}`,
+    );
 
   it("lists everyone, says why a row is empty, and leaves out accounts that aren't people", () => {
     expect(rows()).toEqual([
       "Alex 1",
       "Jordan 0: No tickets in this sprint.",
-      "Sam 0: 1 ticket with no dates to draw, listed below. 1 ticket completed, not shown.",
+      // No bar, but in the row (#625).
+      "Sam 0+1",
     ]);
   });
   it("shows only completed tickets, or all", () => {
@@ -526,7 +541,7 @@ describe("a row for everyone (#573)", () => {
     expect(rows({ state: "all" }).map((r) => r.split(":")[0])).toEqual([
       "Alex 1",
       "Jordan 0",
-      "Sam 1",
+      "Sam 1+1",
       "Unassigned 1",
     ]);
   });
@@ -545,7 +560,7 @@ describe("a row for everyone (#573)", () => {
     ]);
   });
   it("adds no empty rows with a filter on or another grouping", () => {
-    expect(rows({ filter: "overdue" })).toEqual(["Alex 1"]);
+    expect(rows({ filter: "overdue" })).toEqual(["Alex 1", "Sam 0+1"]);
     expect(
       shownLanes(buildRoadmap(sprint(items), "2026-11-20", { groupBy: "project" }), {
         items,

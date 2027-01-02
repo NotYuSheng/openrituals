@@ -20,12 +20,14 @@ import {
   type Counts,
   type Filter,
   type GroupBy,
+  inLane,
   type Roadmap as RoadmapLayout,
   STATUS_LABEL,
   type Status,
   shortDate,
   type TicketState,
   type TrayItem,
+  type Undated,
 } from "./roadmapLayout.js";
 import { eventDates } from "./TeamEvents.js";
 import { labelStyle, TypeSwatch } from "./timeOffLook.js";
@@ -224,6 +226,33 @@ function LaneName({
         <span className="sr-only">, day by day</span>
       </span>
     </button>
+  );
+}
+
+function StatusChip({ status }: { status: Status }) {
+  return (
+    <span
+      className={cn(
+        "shrink-0 rounded px-1.5 py-px text-[11px] font-semibold whitespace-nowrap",
+        CHIP[status],
+      )}
+    >
+      {STATUS_LABEL[status]}
+    </span>
+  );
+}
+
+/** "start date, due date or assignee" */
+const orList = (xs: readonly string[]) =>
+  xs.length > 1 ? `${xs.slice(0, -1).join(", ")} or ${xs.at(-1)}` : (xs[0] ?? "");
+
+/** Where a ticket's bar would be (#625): what it lacks, and where to set it. */
+function MissingDate({ missing }: { missing: Undated["missing"] }) {
+  return (
+    <span className="rounded-[3px] border border-dashed border-input bg-card px-2 py-1 text-xs text-ink-2">
+      <span className="font-semibold text-warn-ink">No {orList(missing)}</span>: set{" "}
+      {missing.length > 1 ? "them" : "it"} in GitLab to draw it
+    </span>
   );
 }
 
@@ -513,7 +542,7 @@ export function Roadmap({
                       </span>
                     ) : (
                       <span className="text-muted-foreground">
-                        {lane.bars.length} ticket{lane.bars.length === 1 ? "" : "s"}
+                        {inLane(lane)} ticket{inLane(lane) === 1 ? "" : "s"}
                       </span>
                     )}
                   </span>
@@ -631,6 +660,35 @@ export function Roadmap({
                     </li>
                   );
                 })}
+                {lane.undated.map(({ item, status, missing }) => (
+                  <li key={item.ref} className="flex border-b border-line-soft">
+                    <div
+                      className="flex shrink-0 flex-col gap-0.5 px-4 py-2"
+                      style={{ width: LABEL_W }}
+                    >
+                      <a
+                        href={item.webUrl}
+                        className="group flex min-h-11 min-w-0 flex-col justify-center gap-0.5 text-foreground no-underline"
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            title={item.ref}
+                            className="min-w-0 truncate font-mono text-xs text-primary group-hover:underline"
+                          >
+                            {item.ref}
+                          </span>
+                          <StatusChip status={status} />
+                        </span>
+                        <span className="truncate" title={item.title}>
+                          {item.title}
+                        </span>
+                      </a>
+                    </div>
+                    <div className="relative flex min-w-0 flex-1 items-center px-2">
+                      <MissingDate missing={missing} />
+                    </div>
+                  </li>
+                ))}
               </ul>
             </section>
           );
@@ -873,8 +931,8 @@ function Segments<T extends string>({
 }
 
 /**
- * Tickets missing planning details: those with no due date can't be placed on the timeline;
- * the rest are on it but lack a start date or an assignee. Apart from them, closed tickets with
+ * Tickets missing planning details: on the timeline, but lacking a start date or an assignee. Those
+ * with no date to draw them by are in the rows, which say so (#625). Apart from them, closed tickets with
  * no due date (#436), which are no planning gap, when closed tickets are shown.
  */
 export function Tray({
@@ -892,16 +950,6 @@ export function Tray({
   const needed = finished ? "start date" : "due date";
   return (
     <>
-      <TrayGroup
-        id="tray-h"
-        title={finished ? "Started, but no start date" : "No due date"}
-        hint={
-          finished
-            ? "They have a progress label or time logged. Set a start date in GitLab to put them on the timeline."
-            : "Set a due date in GitLab to put them on the timeline."
-        }
-        items={items.filter((t) => t.missing.includes(needed))}
-      />
       <TrayGroup
         id="tray-more-h"
         title={finished ? "Missing an assignee" : "Missing a start date or assignee"}
@@ -1060,7 +1108,7 @@ export function RoadmapList({
           <h3 className="mt-4 mb-2 flex items-center gap-2 text-[15px] font-bold">
             <LaneName lane={lane} onPerson={onPerson} />
             <span className="ml-auto text-sm font-normal text-muted-foreground">
-              {lane.bars.length} ticket{lane.bars.length === 1 ? "" : "s"}
+              {inLane(lane)} ticket{inLane(lane) === 1 ? "" : "s"}
             </span>
           </h3>
           {(offByLane?.get(lane.key) ?? []).map((o) => (
@@ -1147,6 +1195,26 @@ export function RoadmapList({
                 </li>
               );
             })}
+            {lane.undated.map(({ item, status, missing }) => (
+              <li
+                key={item.ref}
+                className="flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-card px-3 py-2.5"
+              >
+                <a
+                  href={item.webUrl}
+                  className="flex min-h-11 min-w-0 flex-col justify-center gap-1 text-foreground no-underline"
+                >
+                  <span className="flex min-w-0 items-start gap-2">
+                    <span className="min-w-0 font-mono text-xs break-all text-primary">
+                      {item.ref}
+                    </span>
+                    <StatusChip status={status} />
+                  </span>
+                  <span>{item.title}</span>
+                </a>
+                <MissingDate missing={missing} />
+              </li>
+            ))}
           </ul>
         </section>
       ))}
@@ -1154,7 +1222,7 @@ export function RoadmapList({
   );
 }
 
-/** Empty-state and "see the tray" notes, shared by the chart and the phone list. */
+/** Empty-state notes, shared by the chart and the phone list. */
 function EmptyNotes({
   layout,
   filter,
@@ -1172,7 +1240,7 @@ function EmptyNotes({
   return (
     <>
       {/* Rows for people with nothing to draw (#573) don't count. */}
-      {layout.lanes.every((l) => l.bars.length === 0) && (
+      {layout.lanes.every((l) => inLane(l) === 0) && (
         <p className="relative px-4 py-3 text-muted-foreground">
           {hiddenClosed > 0
             ? `Nothing incomplete to draw here. ${hiddenClosed} completed ticket${hiddenClosed === 1 ? " is" : "s are"} not shown; choose Completed or All.`
@@ -1181,15 +1249,6 @@ function EmptyNotes({
               : filter === "all"
                 ? `No tickets with dates${theirs} in this milestone yet.`
                 : "No tickets on the timeline match this filter."}
-        </p>
-      )}
-      {filter === "need_dates" && layout.unplacedCount > 0 && (
-        <p className="relative px-4 py-3 text-muted-foreground">
-          {layout.unplacedCount} more ticket{layout.unplacedCount === 1 ? " has" : "s have"} no{" "}
-          {layout.dueDateMeans === "finished" ? "start" : "due"} date and{" "}
-          {layout.unplacedCount === 1 ? "is" : "are"} listed under "
-          {layout.dueDateMeans === "finished" ? "Started, but no start date" : "No due date"}"
-          below.
         </p>
       )}
     </>

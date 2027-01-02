@@ -183,7 +183,7 @@ Each item links to how it works in [docs/architecture.md](docs/architecture.md).
 
 **Sprint: see where the sprint stands**
 
-- [Roadmap](docs/design/README.md#sprint): one lane per person, project or status, with bars from start to due date, overdue tails up to today, time off on each person's lane, and tickets that can't be placed listed with what they're missing.
+- [Roadmap](docs/design/README.md#sprint): one lane per person, project or status, with bars from start to due date, overdue tails up to today, time off on each person's lane, and tickets that can't be drawn yet in the same rows, with what they're missing.
 - [Health](docs/architecture.md#computed-rag): each person's capacity against the work left, and a [computed RAG](docs/architecture.md#computed-rag) next to the one they reported.
 - [Calendar](docs/architecture.md#calendar): starts, due dates, time off, holidays and sprint dates in a month, with private `.ics` feeds for your own calendar app.
 
