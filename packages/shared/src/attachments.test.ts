@@ -7,6 +7,7 @@ import {
   cleanFileName,
   isAttachmentLink,
   isInlineImage,
+  markdownFileName,
   withoutAttachmentLinks,
 } from "./attachments.js";
 
@@ -56,5 +57,15 @@ describe("attachments (#506)", () => {
     // Only the app's own (relative) links: another site's never loads as a picture.
     expect(isAttachmentLink(`https://tracker.example/api/v1/attachments/${ID}/a.png`)).toBe(false);
     expect(isAttachmentLink("https://example.com/a.png")).toBe(false);
+  });
+});
+
+describe("markdownFileName", () => {
+  const at = "/api/v1/attachments/11111111-2222-4333-8444-555555555555/";
+  it("names an attached .md file, and nothing else", () => {
+    expect(markdownFileName(`${at}my%20plan.MD`)).toBe("my plan.MD");
+    expect(markdownFileName(`${at}plan.pdf`)).toBeNull();
+    expect(markdownFileName(`${at}bad%ZZ.md`)).toBeNull();
+    expect(markdownFileName("https://example.com/plan.md")).toBeNull();
   });
 });

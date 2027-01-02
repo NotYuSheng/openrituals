@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2027-01-03-markdown-files",
+    date: "2027-01-03",
+    title: "Markdown files open in the app",
+    text: "Press an attached .md file to read it as a formatted page, with its headings and tables, or to present it on your turn at the session. Add one under Review, Your tickets, Your notes to present. It works in standups and the team conversation too.",
+    area: "Review",
+  },
+  {
     id: "2027-01-02-plan-to-do-label",
     date: "2027-01-02",
     title: "Planning a ticket changes its status to To Do",

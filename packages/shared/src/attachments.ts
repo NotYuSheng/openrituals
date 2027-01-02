@@ -117,6 +117,18 @@ export function attachmentIds(text: string): string[] {
 export const isAttachmentLink = (href: string) =>
   new RegExp(`^/api/v1/attachments/${ID}/`, "i").test(href);
 
+/** The name of an attached Markdown file by its link, to show in the app; null for any other. */
+export function markdownFileName(href: string): string | null {
+  if (!isAttachmentLink(href)) return null;
+  const last = href.split(/[?#]/)[0]?.split("/")[5] ?? "";
+  try {
+    const name = decodeURIComponent(last);
+    return extensionOf(name) === "md" ? name : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A text as it's copied out of OpenRituals (a chat post, a GitLab comment, #515 review): a link
  * to an attached file works only in the app, for the team, so it becomes the file's name.

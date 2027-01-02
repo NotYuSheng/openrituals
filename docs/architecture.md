@@ -615,7 +615,9 @@ the team's limits (Settings → Attachments: size, kinds, space per person and t
 file, and download from `GET /api/v1/attachments/{id}/{name}`, for the team's people only (checked
 against GitLab by the group's ID). Only images (PNG, JPEG, GIF, WebP) are served inline; anything
 else downloads (`Content-Disposition: attachment`, `nosniff`, a sandboxing CSP). A file's kind is
-judged by its name, never by what the browser says; SVG and HTML are never allowed.
+judged by its name, never by what the browser says; SVG and HTML are never allowed. The web app reads
+a Markdown file (up to 1 MB) through the same download and shows it as the team's own text is shown:
+raw HTML stays text, and images from elsewhere stay links.
 
 An upload answers the Markdown that links it, which the form puts in the text; that link is what
 attaches it. A write that links more files than the team allows in one update, reply or message

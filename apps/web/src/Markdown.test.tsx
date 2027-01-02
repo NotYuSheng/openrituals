@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Markdown, WritePreview } from "./Markdown.js";
+import { withoutFrontMatter } from "./MarkdownFile.js";
 
 const ctx = {
   gitlabUrl: "https://gitlab.example.com",
@@ -98,5 +99,56 @@ describe("bare references named by the message (#528)", () => {
       <Markdown text={"core#1 is done.\n\n- app#2, then #3"} ctx={team} />,
     );
     expect(out).not.toContain("/issues/3");
+  });
+});
+
+describe("attached Markdown files", () => {
+  const ID = "11111111-2222-4333-8444-555555555555";
+  const file = (text: string) => renderToStaticMarkup(<Markdown file text={text} ctx={ctx} />);
+
+  it("open in the app, while other files download", () => {
+    const md = html(`[plan.md (2 KB)](/api/v1/attachments/${ID}/plan.md)`);
+    expect(md).toContain("<button");
+    expect(md).not.toContain("<a ");
+    expect(html(`[plan.pdf](/api/v1/attachments/${ID}/plan.pdf)`)).toContain(
+      `<a href="/api/v1/attachments/${ID}/plan.pdf"`,
+    );
+    // Another site's .md is an ordinary link.
+    expect(html("[x](https://example.com/plan.md)")).toContain(
+      'href="https://example.com/plan.md"',
+    );
+  });
+
+  it("show as a page: real headings, and lines joined as the file means them", () => {
+    const out = file(
+      "# Title\n\nOne line\nwrapped.\n\n## Part\n\n| A | B |\n| - | - |\n| 1<br>2 | 3 |",
+    );
+    expect(out).toMatch(/<h3[^>]*>Title<\/h3>/);
+    expect(out).toMatch(/<h4[^>]*>Part<\/h4>/);
+    expect(out).toContain("<table");
+    expect(out.match(/<br\/>/g)).toHaveLength(1);
+  });
+
+  it("never run or load anything, and leave out links that only work elsewhere", () => {
+    const out = file(
+      "<script>alert(1)</script>\n\n<!-- note to self -->\n\n[other](planning.md) ![pic](shot.png) ![far](https://example.com/a.png) [ok](https://example.com) [up](#part)",
+    );
+    expect(out).not.toContain("<script");
+    expect(out).not.toContain("note to self");
+    expect(out).not.toContain("<img");
+    expect(out).not.toContain('href="planning.md"');
+    expect(out).not.toContain('href="#part"');
+    expect(out).toContain("[Image: pic]");
+    expect(out).toContain('href="https://example.com/a.png"');
+    expect(out).toContain('href="https://example.com"');
+  });
+
+  it("keep their footnotes working", () => {
+    expect(file("Friday[^1]\n\n[^1]: after QA")).toMatch(/<a href="#[^"]*fn-1"/);
+  });
+
+  it("drop the settings block at the top, but not a rule", () => {
+    expect(withoutFrontMatter("---\ntitle: Plan\ntags:\n  - a\n---\n# Plan\n")).toBe("# Plan\n");
+    expect(withoutFrontMatter("---\nJust text\n---\nMore")).toBe("---\nJust text\n---\nMore");
   });
 });
