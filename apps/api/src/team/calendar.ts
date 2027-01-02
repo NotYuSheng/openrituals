@@ -113,7 +113,7 @@ const createEventRoute = createRoute({
   summary: "Add a team event to the Calendar (any team member)",
   request: {
     query: groupQuery,
-    body: { content: { "application/json": { schema: TeamEventInputSchema } } },
+    body: { required: true, content: { "application/json": { schema: TeamEventInputSchema } } },
   },
   responses: { 201: json(TeamEventSchema, "Added"), ...errors },
 });
@@ -126,7 +126,7 @@ const updateEventRoute = createRoute({
   request: {
     params: eventIdParam,
     query: groupQuery,
-    body: { content: { "application/json": { schema: TeamEventInputSchema } } },
+    body: { required: true, content: { "application/json": { schema: TeamEventInputSchema } } },
   },
   responses: { 200: json(TeamEventSchema, "Changed"), ...errors },
 });

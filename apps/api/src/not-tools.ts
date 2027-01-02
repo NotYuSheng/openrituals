@@ -3,7 +3,7 @@
  * and a test says so: adding a route means choosing.
  */
 export const NOT_TOOLS = {
-  /** A token is refused (403 `browser_only`): it hands out access, or is a person's own to do. */
+  /** A token is refused (403): it hands out access, or is a person's own to do. */
   browser: [
     "GET /api/v1/tokens",
     "POST /api/v1/tokens",
@@ -22,6 +22,7 @@ export const NOT_TOOLS = {
     "PUT /api/v1/assist/connection",
     "DELETE /api/v1/assist/connection",
     "POST /api/v1/assist/connection/test",
+    "POST /api/v1/sessions/refinement/confirm-estimate",
   ],
   /** For the web page or another program: no use to an agent, or it has its own model for it. */
   page: [
@@ -103,7 +104,6 @@ export const NOT_TOOLS = {
     "POST /api/v1/sessions/review/proposals",
     "DELETE /api/v1/sessions/review/proposals/{id}",
     "GET /api/v1/sessions/refinement",
-    "POST /api/v1/sessions/refinement/confirm-estimate",
     "POST /api/v1/sessions/refinement/estimates",
     "POST /api/v1/sessions/refinement/ready",
     "POST /api/v1/sessions/refinement/note",

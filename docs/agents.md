@@ -29,7 +29,7 @@ routes, with input schemas generated from the OpenAPI spec, and each call is mad
 token, so a tool can do exactly what the token can do: reads (your groups, sprints, sprint
 health with overdue tickets, tickets in review, availability, capacity, standups, calendar,
 next rituals, retros, plans, drafts, notifications) and writes (post a standup, reply to or react
-to one, add a retro card, say how the last retro's actions went, add or change a team event, save or
+to one, add a retro card, say how the last retro's actions went, add, change or remove a team event, save or
 commit a plan, add time off), where writes that reach chat or
 GitLab become drafts by the team's rules. A retro card goes straight onto the board as yours, by
 the same rules as in the app: only while the retro takes cards, and with your name only if you ask for

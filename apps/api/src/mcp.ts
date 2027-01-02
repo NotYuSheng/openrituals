@@ -71,13 +71,13 @@ export const MCP_TOOLS: ToolDef[] = [
     name: "change_team_event",
     method: "put",
     path: "/api/v1/calendar/events/{id}",
-    hint: "Your person's own, or any if they're a lead. Send the title, dates and note in full, from team_calendar's `teamEvents` (`id` there): a note left out is removed.",
+    hint: "Your person's own, or any if they're a lead. Send the title, dates and note in full, from team_calendar's `teamEvents` (`id` there): a note left out is removed. One with `nobodyWorks` true is refused, even for a lead: they change it in the app.",
   },
   {
     name: "remove_team_event",
     method: "delete",
     path: "/api/v1/calendar/events/{id}",
-    hint: "Your person's own, or any if they're a lead. For everyone, and it can't be undone: ask them first.",
+    hint: "Your person's own, or any if they're a lead. For everyone, and it can't be undone: ask them first. One with `nobodyWorks` true is refused, even for a lead: they remove it in the app.",
   },
   { name: "next_rituals", method: "get", path: "/api/v1/rituals/next" },
   {
@@ -90,7 +90,7 @@ export const MCP_TOOLS: ToolDef[] = [
     name: "answer_last_action",
     method: "put",
     path: "/api/v1/prep/last-actions/{actionId}",
-    hint: "The actions are in my_prep_checklist, on the `retro-actions` item under `check.actions`, once it shows. The team sees who answered what at the retro, so the answer and the note are your person's own: ask them, never guess.",
+    hint: "The actions are in my_prep_checklist, on the `retro-actions` item under `check.actions`, once it shows; `milestone` is that checklist's `ritual.milestone.id`, with the same `today` and `timeZone` as you read it with. Send the action's `note` again to keep it: one left out is removed. The team sees who answered what at the retro, so the answer and the note are your person's own: ask them, never guess.",
   },
   {
     name: "waiting_tickets",
