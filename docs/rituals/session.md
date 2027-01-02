@@ -29,7 +29,7 @@ grouped by the part it prepares. Anything that can be done alone is done beforeh
 - **Everyone:** tickets' status up to date (done means merged; dropped work closed with a
   comment) and time logged; done tickets' acceptance criteria ticked, deployed where they'll be
   shown, deviations noted; unfinished tickets commented with where they stand, the blocker and
-  what's left; retro notes written and your last retro actions checked; the technical tickets
+  what's left; retro notes written and the last retro's actions answered for; the technical tickets
   you know the next sprint needs added; next sprint's likely tickets commented and roughly
   estimated; availability updated for the next sprint.
 - **Leads:** first, the next sprint's likely tickets put in order; the review prepared (delivery

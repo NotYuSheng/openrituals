@@ -222,66 +222,6 @@ export async function prepChecks(
         items: [],
       };
     }
-    // Last retro's actions: yours, approved, whose issue is still open.
-    // The retro before this sprint's: by its sprint's due date, as `previous` orders them.
-    const due = sprint.milestone.dueDate ?? day;
-    const previous = retro
-      ? await stored(deps.retros.previous(team.group.id, retro))
-      : (retros
-          .filter((r) => r.milestoneId !== milestoneId && r.milestoneDue && r.milestoneDue < due)
-          .sort((a, b) => (b.milestoneDue ?? "").localeCompare(a.milestoneDue ?? ""))[0] ?? null);
-    if (previous && deps.gitlab) {
-      const gitlab = deps.gitlab;
-      const approved = (await stored(deps.retros.actions(previous.id))).filter(
-        (a) => a.status === "approved",
-      );
-      // Yours, and the team's (no owner): each person checks those too (#366).
-      const mine = (a: (typeof approved)[number]) => !a.owner || a.owner.toLowerCase() === myName;
-      const ownedActions = approved.filter((a) => a.issue && mine(a));
-      // Yours, or the team's (no owner), with no issue to read (#366): brought in from before,
-      // say. Nothing says whether they're done, so they're listed for you to look at.
-      const toLookAt: PrepCheck["items"] = approved
-        .filter((a) => !a.issue && mine(a))
-        .map((a) => ({
-          ref: "Retro",
-          title: a.text,
-          url: "",
-          why: a.owner ? "no issue: check it's done" : "the team's, no issue: check it's done",
-        }));
-      const checked = ownedActions.slice(0, READ_CAP);
-      const states = await Promise.all(
-        checked.map((a) =>
-          a.issue ? issueState(gitlab, session, a.issue).catch(() => null) : null,
-        ),
-      );
-      const stillOpen: PrepCheck["items"] = [];
-      checked.forEach((a, n) => {
-        if (a.issue && states[n] === "opened") {
-          stillOpen.push({ ref: a.issue.ref, title: a.text, url: a.issue.url, why: "still open" });
-        }
-      });
-      const byIssue = unsure(
-        left(
-          stillOpen,
-          (n) => `${plural(n, "action")} from the last retro still open`,
-          ownedActions.length
-            ? "Your actions from the last retro are done"
-            : "No actions of yours from the last retro",
-        ),
-        states.filter((x) => x === null).length + (ownedActions.length - checked.length),
-        "action",
-      );
-      // Never shown as done while some are left to look at; what the issues said is kept.
-      out["retro-actions"] = toLookAt.length
-        ? {
-            state: byIssue.state === "todo" ? "todo" : "info",
-            summary: ownedActions.length
-              ? `${byIssue.summary}; ${toLookAt.length} more to look at yourself`
-              : `${plural(toLookAt.length, "action")} from the last retro to look at yourself`,
-            items: [...byIssue.items, ...toLookAt],
-          }
-        : byIssue;
-    }
   }
 
   // The next sprint's tickets not started yet (#390): what refinement is about. Ones already in
@@ -524,7 +464,7 @@ async function readDescription(gitlab: GitLabClient, session: Session, i: Sprint
 }
 
 /** A retro action's issue state ("opened" or "closed"), as the person. */
-async function issueState(
+export async function issueState(
   gitlab: GitLabClient,
   session: Session,
   issue: { projectId: number; iid: number },

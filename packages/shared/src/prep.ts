@@ -104,7 +104,7 @@ export const DEFAULT_PREP_ITEMS: PrepItem[] = [
     "retro-actions",
     "retro",
     "everyone",
-    "Be ready to say how your actions from the last retro went: the team goes through them together",
+    "Did the actions from the last retro get done? The team goes through them together at the start of the retro, so say how each one went",
     "retro",
   ),
   item(
@@ -234,6 +234,54 @@ export function workingDaysBefore(date: string, n: number): string {
   return d;
 }
 
+/** How one of the last retro's actions went, as someone says before the next retro (#594). */
+export const ACTION_ANSWERS = ["done", "partly", "not_done", "not_sure"] as const;
+export type ActionAnswer = (typeof ACTION_ANSWERS)[number];
+export const ACTION_ANSWER_NAMES: Record<ActionAnswer, string> = {
+  done: "Done",
+  partly: "Partly",
+  not_done: "Not done",
+  not_sure: "Not sure",
+};
+
+export const LastActionSchema = z
+  .object({
+    id: z.string(),
+    text: z.string(),
+    owner: z
+      .object({ username: z.string(), name: z.string() })
+      .nullable()
+      .meta({ description: "Whose it is; null for the whole team's" }),
+    mine: z.boolean().meta({ description: "You own it" }),
+    issue: z
+      .object({
+        ref: z.string(),
+        url: z.string(),
+        state: z
+          .enum(["open", "closed"])
+          .nullable()
+          .meta({ description: "null when it couldn't be read" }),
+      })
+      .nullable(),
+    carriedOverFrom: z.string().nullable().meta({
+      description: "The sprint whose retro it was carried over from, if it was",
+      example: "Sprint 1",
+    }),
+    answer: z.enum(ACTION_ANSWERS).nullable().meta({ description: "Yours, if you've answered" }),
+    note: z.string().meta({ description: "Yours" }),
+  })
+  .meta({ id: "LastAction" });
+export type LastAction = z.infer<typeof LastActionSchema>;
+
+/** Your answer on one of the last retro's actions (#594), shown by name at the retro. */
+export const ActionAnswerChangeSchema = z
+  .object({
+    milestone: z.string().min(1).meta({ description: "The sprint (milestone ID) in hand" }),
+    answer: z.enum(ACTION_ANSWERS).nullable().meta({ description: "null takes it back" }),
+    note: z.string().trim().max(500).default(""),
+  })
+  .meta({ id: "ActionAnswerChange" });
+
 /**
  * What an item's check found (#254), from the sprint's data, read as the person: done (nothing
  * left), todo (what's left, listed), or info (listed, but only the person can say it's done).
@@ -252,6 +300,9 @@ export const PrepCheckSchema = z
         }),
       )
       .meta({ description: "What's left, linked" }),
+    actions: z.array(LastActionSchema).optional().meta({
+      description: "On `retro-actions` (#594): the last retro's actions, to say how each went",
+    }),
   })
   .meta({ id: "PrepCheck" });
 export type PrepCheck = z.infer<typeof PrepCheckSchema>;
@@ -375,6 +426,7 @@ export const FORMER_PREP_TEXTS: Readonly<Record<string, readonly string[]>> = {
   "retro-actions": [
     "Check the actions you took on at the last retro are done",
     "Make sure the actions you agreed to at the last retro are done",
+    "Be ready to say how your actions from the last retro went: the team goes through them together",
   ],
   "goal-draft": [
     "Draft the next sprint goal, checked against the product goal; look over capacity",

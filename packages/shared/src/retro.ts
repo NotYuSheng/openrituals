@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ACTION_ANSWERS } from "./prep.js";
 import type { SprintItem } from "./sprints.js";
 import { hasBlockers } from "./standup.js";
 
@@ -116,6 +117,19 @@ export const ReviewActionSchema = z
   })
   .meta({ id: "ReviewAction" });
 
+/** What someone said before the retro about one of the last one's actions (#594). */
+export const RetroActionAnswerSchema = z
+  .object({
+    person: z
+      .object({ username: z.string(), name: z.string(), avatarUrl: z.string().nullable() })
+      .nullable()
+      .meta({ description: "null for someone who has left the team" }),
+    answer: z.enum(ACTION_ANSWERS),
+    note: z.string(),
+  })
+  .meta({ id: "RetroActionAnswer" });
+export type RetroActionAnswer = z.infer<typeof RetroActionAnswerSchema>;
+
 export const RetroActionSchema = z
   .object({
     id: z.string(),
@@ -144,6 +158,13 @@ export const RetroActionSchema = z
     }),
     carriedFrom: z.string().nullable().default(null).meta({
       description: "The last retro's action this one was brought forward from (#368)",
+    }),
+    carriedOverFrom: z.string().nullable().default(null).meta({
+      description: "Among lastActions: the sprint whose retro it had been carried over from (#594)",
+    }),
+    answers: z.array(RetroActionAnswerSchema).default([]).meta({
+      description:
+        "Among lastActions: what people said about it beforehand (#594), by name in every retro, its owner's first",
     }),
     from: z
       .object({ column: RetroColumnSchema, title: z.string() })

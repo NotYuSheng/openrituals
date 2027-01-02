@@ -2881,7 +2881,7 @@
                 "id": "retro-actions",
                 "part": "retro",
                 "who": "everyone",
-                "text": "Be ready to say how your actions from the last retro went: the team goes through them together",
+                "text": "Did the actions from the last retro get done? The team goes through them together at the start of the retro, so say how each one went",
                 "link": "retro"
               },
               {
@@ -2996,7 +2996,7 @@
               "id": "retro-actions",
               "part": "retro",
               "who": "everyone",
-              "text": "Be ready to say how your actions from the last retro went: the team goes through them together",
+              "text": "Did the actions from the last retro get done? The team goes through them together at the start of the retro, so say how each one went",
               "link": "retro"
             },
             {
@@ -7673,6 +7673,13 @@
               ]
             },
             "description": "What's left, linked"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LastAction"
+            },
+            "description": "On `retro-actions` (#594): the last retro's actions, to say how each went"
           }
         },
         "default": null,
@@ -7680,6 +7687,107 @@
           "state",
           "summary",
           "items"
+        ]
+      },
+      "LastAction": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "owner": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "username": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "username",
+              "name"
+            ],
+            "description": "Whose it is; null for the whole team's"
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "You own it"
+          },
+          "issue": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "ref": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "state": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "open",
+                  "closed",
+                  null
+                ],
+                "description": "null when it couldn't be read"
+              }
+            },
+            "required": [
+              "ref",
+              "url",
+              "state"
+            ]
+          },
+          "carriedOverFrom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sprint whose retro it was carried over from, if it was",
+            "example": "Sprint 1"
+          },
+          "answer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "done",
+              "partly",
+              "not_done",
+              "not_sure",
+              null
+            ],
+            "description": "Yours, if you've answered"
+          },
+          "note": {
+            "type": "string",
+            "description": "Yours"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "owner",
+          "mine",
+          "issue",
+          "carriedOverFrom",
+          "answer",
+          "note"
         ]
       },
       "TeamReadiness": {
@@ -7817,6 +7925,39 @@
           "milestone",
           "item",
           "done"
+        ]
+      },
+      "ActionAnswerChange": {
+        "type": "object",
+        "properties": {
+          "milestone": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The sprint (milestone ID) in hand"
+          },
+          "answer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "done",
+              "partly",
+              "not_done",
+              "not_sure",
+              null
+            ],
+            "description": "null takes it back"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "default": ""
+          }
+        },
+        "required": [
+          "milestone",
+          "answer"
         ]
       },
       "Waiting": {
@@ -9223,6 +9364,22 @@
             "default": null,
             "description": "The last retro's action this one was brought forward from (#368)"
           },
+          "carriedOverFrom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Among lastActions: the sprint whose retro it had been carried over from (#594)"
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetroActionAnswer"
+            },
+            "default": [],
+            "description": "Among lastActions: what people said about it beforehand (#594), by name in every retro, its owner's first"
+          },
           "from": {
             "type": [
               "object",
@@ -9252,6 +9409,54 @@
           "dueDate",
           "status",
           "issue"
+        ]
+      },
+      "RetroActionAnswer": {
+        "type": "object",
+        "properties": {
+          "person": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "username": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "avatarUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "username",
+              "name",
+              "avatarUrl"
+            ],
+            "description": "null for someone who has left the team"
+          },
+          "answer": {
+            "type": "string",
+            "enum": [
+              "done",
+              "partly",
+              "not_done",
+              "not_sure"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "person",
+          "answer",
+          "note"
         ]
       },
       "RetroFact": {
@@ -21732,6 +21937,152 @@
         "responses": {
           "200": {
             "description": "The checklist as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Prep"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/prep/last-actions/{actionId}": {
+      "put": {
+        "tags": [
+          "rituals"
+        ],
+        "summary": "Say how one of the last retro's actions went, before the next retro (#594): done, partly, not done or not sure",
+        "description": "The actions are on your checklist's `retro-actions` item, under `check.actions`, once it shows. The retro shows who answered what. The item is done once you've answered them all.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "actionId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today in your time zone"
+            },
+            "required": false,
+            "description": "Today in your time zone",
+            "name": "today",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "Your time zone, for a team that hasn't set one (a scheduled session's day)"
+            },
+            "required": false,
+            "description": "Your time zone, for a team that hasn't set one (a scheduled session's day)",
+            "name": "timeZone",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionAnswerChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Your checklist as it is now",
             "content": {
               "application/json": {
                 "schema": {

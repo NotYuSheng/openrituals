@@ -59,7 +59,9 @@ actions 10): start it, then pause, resume, add or take five seconds, change its 
 already used still counts) or stop it. Everyone sees the time left. The steps:
 
 1. **Last retro's actions.** What was agreed last time, each as a card with its owner and the
-   card it came from, and whether its GitLab issue is done now. Talk about the ones that aren't;
+   card it came from, and whether its GitLab issue is done now. Before the retro, everyone says in
+   Get ready how each one went (done, partly, not done or not sure, with a note, #594); the card
+   shows who said what, in an anonymous retro too. Talk about the ones that aren't done;
    the lead marks each **Done**, **Bring forward** (it joins this retro's actions) or **Drop**.
 2. **Write.** Everyone adds cards to **Keep**, **Change** and **Try**. Cards show their author
    unless the team makes retros anonymous (Settings → Retros & sessions; a lead can change it
