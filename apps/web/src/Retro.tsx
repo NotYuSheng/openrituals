@@ -2100,10 +2100,15 @@ function SprintData({
       aria-labelledby={`${id}-h`}
       className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 id={`${id}-h`} className="text-[15px] font-bold">
-          {sprint} in numbers
-        </h4>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-1 basis-64 flex-col gap-0.5">
+          <h4 id={`${id}-h`} className="text-lg font-bold">
+            What happened in {sprint}
+          </h4>
+          <p className="text-sm text-muted-foreground">
+            Look back at the sprint for ideas, then write a card about what stands out to you.
+          </p>
+        </div>
         <div
           role="group"
           aria-label="Whose data"
@@ -2133,7 +2138,14 @@ function SprintData({
           </div>
         ))}
       </dl>
-      <h5 className="text-sm font-bold">Worth talking about</h5>
+      <div className="flex flex-col gap-0.5">
+        <h5 className="text-[15px] font-bold">Questions to think about</h5>
+        {d.topics.length > 0 && (
+          <p className="text-sm text-muted-foreground">
+            Open one to see what's behind it and start a card with <strong>What</strong> filled in.
+          </p>
+        )}
+      </div>
       {d.topics.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {mine
@@ -2148,8 +2160,7 @@ function SprintData({
         </ul>
       )}
       <p className="text-xs text-muted-foreground">
-        From {sprint}'s tickets in GitLab and the team's standups. Start a card from a question: it
-        opens in the column you pick with <strong>What</strong> filled in.
+        From {sprint}'s tickets in GitLab and {mine ? "your" : "the team's"} standups.
       </p>
     </section>
   );
