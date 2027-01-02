@@ -21,7 +21,7 @@ import {
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import type { Session } from "../auth/sessions.js";
-import { gitlabFailure, json, unauthenticated } from "../http.js";
+import { browserOnly, gitlabFailure, json, unauthenticated } from "../http.js";
 import type { Secrets, SlackApi } from "./chat.js";
 import { type Member, NotAMemberError, type Team, type TeamDirectory } from "./directory.js";
 import { FetchIcsError, fetchIcs } from "./fetch-ics.js";
@@ -266,7 +266,8 @@ const setHolidayRoute = createRoute({
   method: "put",
   path: "/api/v1/availability/holidays/{date}",
   tags: ["team"],
-  summary: "Add a holiday for the whole group by hand: a whole day, or half of one (leads only)",
+  summary:
+    "Add a holiday for the whole group by hand: a whole day, or half of one (leads, from a browser)",
   description: "One a date: adding again on the same date changes it. Imported ones are apart.",
   request: {
     params: z.object({ date: z.iso.date().meta({ example: "2026-12-24" }) }),
@@ -280,7 +281,7 @@ const removeHolidayRoute = createRoute({
   method: "delete",
   path: "/api/v1/availability/holidays/{date}",
   tags: ["team"],
-  summary: "Remove the holiday added by hand on a date (leads only)",
+  summary: "Remove the holiday added by hand on a date (leads, from a browser)",
   request: {
     params: z.object({ date: z.iso.date().meta({ example: "2026-12-24" }) }),
     query: groupQuery,
@@ -740,6 +741,9 @@ export function registerAvailabilityRoutes(
   app.openapi(setHolidayRoute, async (c) => {
     const session = c.get("session");
     if (!session || !deps) return c.json(unauthenticated, 401);
+    // It changes everyone's days: a person's to do, as other team settings (#600 review).
+    const refused = browserOnly(session);
+    if (refused) return c.json(refused, 403);
     const { date } = c.req.valid("param");
     const { group } = c.req.valid("query");
     const body = c.req.valid("json");
@@ -764,6 +768,9 @@ export function registerAvailabilityRoutes(
   app.openapi(removeHolidayRoute, async (c) => {
     const session = c.get("session");
     if (!session || !deps) return c.json(unauthenticated, 401);
+    // It changes everyone's days: a person's to do, as other team settings (#600 review).
+    const refused = browserOnly(session);
+    if (refused) return c.json(refused, 403);
     const { date } = c.req.valid("param");
     const { group } = c.req.valid("query");
     try {

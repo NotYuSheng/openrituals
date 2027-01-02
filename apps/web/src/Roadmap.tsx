@@ -108,8 +108,11 @@ const HOLIDAY_FILL = "bg-amber-soft";
 /** "Thu 24 Dec: Christmas Eve (working the morning only)", each named in words on any screen. */
 export function HolidayLine({
   holidays,
+  shaded = false,
   className,
 }: {
+  /** The chart shades them: the line is its key too. */
+  shaded?: boolean;
   holidays: readonly ChartHoliday[];
   className?: string;
 }) {
@@ -117,13 +120,15 @@ export function HolidayLine({
   return (
     <p className={cn("flex flex-wrap items-center gap-x-3 gap-y-1", className)}>
       <span className="flex items-center gap-1.5 font-semibold">
-        <i
-          aria-hidden="true"
-          className={cn(
-            "inline-block h-4 w-4 rounded-[3px] border border-amber-line",
-            HOLIDAY_FILL,
-          )}
-        />
+        {shaded && (
+          <i
+            aria-hidden="true"
+            className={cn(
+              "inline-block h-4 w-4 rounded-[3px] border border-amber-line",
+              HOLIDAY_FILL,
+            )}
+          />
+        )}
         Public holidays
       </span>
       {holidays.map((h) => (
@@ -636,7 +641,7 @@ export function Roadmap({
         })}
 
         <div className="relative flex flex-wrap gap-4 bg-card px-4 py-3 text-xs text-ink-2">
-          <HolidayLine holidays={holidays} className="basis-full" />
+          <HolidayLine holidays={holidays} shaded={!weekly} className="basis-full" />
           {(["in_progress", "review", "not_started", "blocked", "waiting", "done"] as const).map(
             (s) => (
               <span key={s} className="flex items-center gap-1.5">

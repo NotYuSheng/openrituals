@@ -9,6 +9,8 @@ import {
   freeMark,
   HolidayImportSchema,
   holidayDates,
+  holidaysNamed,
+  holidayTitle,
   LEGACY_TIME_OFF_TYPES,
   patternOn,
   patternSecond,
@@ -127,6 +129,29 @@ describe("availability", () => {
     expect(on("2026-11-16", [off("2026-11-16", "2026-11-16", "pm")]).available).toBe(0.5);
     expect(on("2026-11-16", [off("2026-11-16", "2026-11-16", "am")]).available).toBe(0);
     expect(availableDays(DEFAULT_PATTERN, [], "2026-11-16", "2026-11-20", holidays)).toBe(1.5);
+    // Someone who works half that day anyway keeps it; a whole holiday still takes it.
+    const halves = [0.5, 0.5, 1, 1, 1, 0, 0] as const;
+    expect(dayAvailability("2026-11-16", [...halves], [], holidays).available).toBe(0.5);
+    expect(dayAvailability("2026-11-17", [...halves], [], holidays).available).toBe(0);
+  });
+
+  it("names a holiday by what its date comes to (#599)", () => {
+    const names = (list: Parameters<typeof holidaysNamed>[0]) =>
+      holidaysNamed(list).map(holidayTitle);
+    const eve = { date: "2026-12-24", name: "Eve" };
+    expect(names([{ ...eve, off: "pm" }])).toEqual(["Eve (working the morning only)"]);
+    expect(
+      names([
+        { ...eve, off: "all" },
+        { ...eve, off: "pm" },
+      ]),
+    ).toEqual(["Eve"]);
+    expect(
+      names([
+        { ...eve, off: "am" },
+        { ...eve, name: "Party", off: "pm" },
+      ]),
+    ).toEqual(["Eve", "Party"]);
   });
 
   it("takes holidays off everyone, without counting leave on a holiday twice", () => {

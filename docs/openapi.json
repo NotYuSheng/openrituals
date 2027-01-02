@@ -16619,7 +16619,7 @@
         "tags": [
           "team"
         ],
-        "summary": "Add a holiday for the whole group by hand: a whole day, or half of one (leads only)",
+        "summary": "Add a holiday for the whole group by hand: a whole day, or half of one (leads, from a browser)",
         "description": "One a date: adding again on the same date changes it. Imported ones are apart.",
         "parameters": [
           {
@@ -16735,7 +16735,7 @@
         "tags": [
           "team"
         ],
-        "summary": "Remove the holiday added by hand on a date (leads only)",
+        "summary": "Remove the holiday added by hand on a date (leads, from a browser)",
         "parameters": [
           {
             "schema": {

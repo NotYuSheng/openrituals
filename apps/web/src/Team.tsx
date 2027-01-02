@@ -5,6 +5,7 @@ import {
   daysBetween,
   type Holiday,
   holidayDates,
+  holidaysNamed,
   holidayTitle,
   MAX_RANGE_DAYS,
   type Milestone,
@@ -38,6 +39,7 @@ import {
   buildGrid,
   type Cell,
   datedSprints,
+  HOLIDAY_CODE,
   impactText,
   patternNow,
   patternSummary,
@@ -82,7 +84,8 @@ const CELL = {
 
 /** A cell's class and, for time off, its type's inline style. */
 const cellLook = (c: Cell, types: readonly TimeOffType[]) =>
-  c.holidays.length
+  // Not on a day they don't work anyway, unless it's off for everyone (#600 review).
+  c.code.startsWith(HOLIDAY_CODE) && c.holidays.length
     ? { className: CELL.holiday }
     : c.kind
       ? {
@@ -113,7 +116,7 @@ export function comingUp(data: AvailabilityResponse, today: string) {
         what: `${names.get(t.gitlabUserId) ?? "Someone"}: ${timeOffType(data.types, t.kind).name}${t.portion === "full" ? "" : t.portion === "am" ? " (morning)" : " (afternoon)"}`,
       })),
     // The same holiday can come from the group's and a parent group's calendars: once each.
-    ...[...new Map(data.holidays.map((h) => [`${h.date}:${h.name}`, h])).values()]
+    ...holidaysNamed(data.holidays)
       .filter((h) => h.date >= today)
       .map((h) => ({
         id: `h:${h.date}:${h.name}`,

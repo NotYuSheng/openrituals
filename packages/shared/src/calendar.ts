@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   type Holiday,
+  holidaysNamed,
   holidayTitle,
   PortionSchema,
   type TeamMember,
@@ -337,7 +338,7 @@ export function buildCalendar(input: CalendarInput): CalendarEvent[] {
   }
 
   const holidayDays = new Map<string, Set<string>>();
-  for (const h of input.holidays) {
+  for (const h of holidaysNamed(input.holidays)) {
     if (h.date < from || h.date > to) continue;
     const names = holidayDays.get(h.date) ?? new Set<string>();
     names.add(holidayTitle(h));

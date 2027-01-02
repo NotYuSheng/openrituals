@@ -22,7 +22,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     id: "2027-01-02-half-day-holidays",
     date: "2027-01-02",
     title: "Public holidays on the roadmap, and half days for everyone",
-    text: "The roadmap shades and names public holidays. Leads can add a day off for everyone by hand in Settings, whole or half, such as working only the morning of New Year's Eve; a half day counts as half in capacity.",
+    text: "The roadmap names public holidays, and shades them in its day columns. Leads can add a day off for everyone by hand in Settings, whole or half, such as working only the morning of New Year's Eve; a half day counts as half in capacity.",
     area: "Roadmap, Settings",
   },
   {

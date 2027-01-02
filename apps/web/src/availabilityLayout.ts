@@ -9,6 +9,7 @@ import {
   type Holiday,
   type HolidayDates,
   holidayDates,
+  holidaysNamed,
   holidayTitle,
   MAX_RANGE_DAYS,
   type Patterns,
@@ -110,7 +111,7 @@ function describeCell(
 /** Holiday names by date. */
 export function holidayNames(holidays: readonly Holiday[]): Map<string, string[]> {
   const out = new Map<string, string[]>();
-  for (const h of holidays) {
+  for (const h of holidaysNamed(holidays)) {
     const names = out.get(h.date) ?? [];
     // A half day says which half is worked (#599).
     const name = holidayTitle(h);

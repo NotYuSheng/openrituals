@@ -328,8 +328,17 @@ function DayDialog({
     try {
       await send("PUT", `/api/v1/availability/holidays/${date}?${q}`, { name: name.trim(), off });
       // Moved to another date: the old one goes once the new one is there.
-      if (day && day.date !== date)
-        await send("DELETE", `/api/v1/availability/holidays/${day.date}?${q}`);
+      if (day && day.date !== date) {
+        try {
+          await send("DELETE", `/api/v1/availability/holidays/${day.date}?${q}`);
+        } catch (err) {
+          // The new one is there: the list is read again and says so (#600 review).
+          onClose(
+            `Saved ${name.trim()}, ${shortDate(date)}, but ${shortDate(day.date)} couldn't be removed (${(err as Error).message}). Remove it from the list.`,
+          );
+          return;
+        }
+      }
       onClose(`Saved ${name.trim()}, ${shortDate(date)}.`);
     } catch (err) {
       setError((err as Error).message);

@@ -4,6 +4,7 @@ import {
   type CapacityResponse,
   DEFAULT_STATUS_LABELS,
   type DueDateMeans,
+  holidaysNamed,
   MAX_RANGE_DAYS,
   type Milestone,
   type MilestonesResponse,
@@ -752,12 +753,8 @@ export function chartHolidays(
   const first = layout.days[0]?.date;
   const last = layout.lastDay;
   if (!first || !last) return [];
-  const seen = new Map(
-    data.holidays
-      .filter((h) => h.date >= first && h.date <= last)
-      .map((h) => [`${h.date}:${h.name}:${h.off}`, h]),
-  );
-  return [...seen.values()]
+  return holidaysNamed(data.holidays)
+    .filter((h) => h.date >= first && h.date <= last)
     .map((h) => ({ date: h.date, name: h.name, off: h.off }))
     .sort((a, b) => a.date.localeCompare(b.date));
 }

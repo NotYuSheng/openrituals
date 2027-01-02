@@ -579,6 +579,24 @@ export function holidayDates(
   };
 }
 
+/**
+ * Holidays as they're named (#600 review): each name once a date, with what the whole date comes
+ * to, so one that's a half day here and a whole day in another calendar isn't called half.
+ */
+export function holidaysNamed<T extends { date: string; name: string; off?: HolidayOff }>(
+  holidays: readonly T[],
+): (T & { off: HolidayOff })[] {
+  const dates = holidayDates(holidays);
+  return [
+    ...new Map(
+      holidays.map((h) => [
+        `${h.date}:${h.name}`,
+        { ...h, off: dates.half(h.date) ?? ("all" as const) },
+      ]),
+    ).values(),
+  ];
+}
+
 const NO_HOLIDAYS: HolidayDates = new Set<string>();
 
 /**
@@ -594,14 +612,16 @@ export function dayAvailability(
 ): DayAvailability {
   const holiday = holidays.has(date);
   const halfHoliday = holiday ? null : (holidays.half?.(date) ?? null);
-  let am = holiday || halfHoliday === "am";
-  let pm = holiday || halfHoliday === "pm";
+  const usual = patternOn(pattern, date)[weekdayIndex(date)] ?? 0;
+  // Someone who works half that day anyway keeps it (#600 review): which half isn't recorded,
+  // and half a day is what everyone works.
+  let am = holiday || (halfHoliday === "am" && usual === 1);
+  let pm = holiday || (halfHoliday === "pm" && usual === 1);
   for (const t of timeOff) {
     if (date < t.startDate || date > t.endDate) continue;
     if (t.portion !== "pm") am = true;
     if (t.portion !== "am") pm = true;
   }
-  const usual = patternOn(pattern, date)[weekdayIndex(date)] ?? 0;
   const off = (am ? 0.5 : 0) + (pm ? 0.5 : 0);
   return { usual, holiday, halfHoliday, off, available: Math.max(0, usual - off) };
 }

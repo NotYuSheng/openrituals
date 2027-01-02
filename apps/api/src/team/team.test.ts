@@ -4435,6 +4435,13 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       });
       expect(res.status).toBe(403);
       expect((await res.json()).error).toBe("browser_only");
+      // Nor everyone's days off (#599).
+      const day = await app.request("/api/v1/availability/holidays/2026-12-24?group=my-team", {
+        method: "PUT",
+        headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+        body: JSON.stringify({ name: "Eve", off: "pm" }),
+      });
+      expect((await day.json()).error).toBe("browser_only");
     }
     // Nothing changed.
     const kept = (await (await as("jordan").get("/api/v1/team-settings?group=my-team")).json())

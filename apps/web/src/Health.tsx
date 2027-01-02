@@ -166,6 +166,7 @@ export function dayWhat(
         .map((x) => timeOffType(types, x.kind).name),
     ),
   ];
+  if (kinds.length && d.halfHoliday) return `${kinds.join(" + ")} + Holiday (half)`;
   if (kinds.length) return d.available > 0 ? `${kinds.join(" + ")} (half)` : kinds.join(" + ");
   if (d.halfHoliday && d.available > 0) return "Holiday (half)";
   return d.available === 1 ? "Work" : d.available > 0 ? "Half day" : "Off";
