@@ -61,7 +61,7 @@ Any other MCP client that speaks Streamable HTTP with a custom header works the 
 Each team decides, per kind of outward write (chat posts, ticket comments, GitLab issues,
 other GitLab changes), whether agents act at once, wait for approval, or can't (Settings →
 Agents). Drafts wait in the person's Inbox; approving sends exactly what was shown. Every write
-is in the team's audit log (Team → Audit log). Anything that hands out access or changes how the
+is in the team's audit log (Team → Audit log), which doesn't tell others who wrote a retro card. Anything that hands out access or changes how the
 team works is browser-only (a token gets 403 `browser_only`): making tokens, approving drafts,
 calendar feed links, push reminders, and team settings for agents, members, standups and cadence.
 

@@ -12917,17 +12917,25 @@
             "format": "date-time"
           },
           "username": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who made it; null on others' retro card writes (#593), so no card can be matched to its writer",
             "example": "sam"
           },
           "via": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "browser",
               "token",
-              "gitlab_pat"
+              "gitlab_pat",
+              null
             ],
-            "description": "A browser sign-in, an OpenRituals token, or a GitLab token"
+            "description": "A browser sign-in, an OpenRituals token, or a GitLab token; null where the username is"
           },
           "agent": {
             "type": [

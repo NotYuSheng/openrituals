@@ -16,9 +16,14 @@ export const AuditEntrySchema = z
   .object({
     id: z.string(),
     at: z.iso.datetime({ offset: true }),
-    username: z.string().meta({ example: "sam" }),
-    via: AuditViaSchema.meta({
-      description: "A browser sign-in, an OpenRituals token, or a GitLab token",
+    username: z.string().nullable().meta({
+      description:
+        "Who made it; null on others' retro card writes (#593), so no card can be matched to its writer",
+      example: "sam",
+    }),
+    via: AuditViaSchema.nullable().meta({
+      description:
+        "A browser sign-in, an OpenRituals token, or a GitLab token; null where the username is",
     }),
     agent: z
       .string()
@@ -62,6 +67,16 @@ export const AuditResponseSchema = z
   })
   .meta({ id: "AuditResponse" });
 export type AuditResponse = z.infer<typeof AuditResponseSchema>;
+
+/**
+ * Writes about a retro's cards (#593): adding, changing, removing or voting on one, and asking
+ * the model about your own. Cards can be anonymous, and come back in the order they were added,
+ * so the log never says to anyone else who made one: a name and a time would be enough.
+ */
+export const RETRO_CARD_WRITE = "^/api/v1/(retros/[^/]+/cards(/.*)?|assist/retro/(card|notes))$";
+
+const retroCardWrite = new RegExp(RETRO_CARD_WRITE);
+export const isRetroCardWrite = (path: string) => retroCardWrite.test(path);
 
 /** Days entries are kept by default. */
 export const AUDIT_RETENTION_DAYS = 365;

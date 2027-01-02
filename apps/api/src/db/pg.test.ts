@@ -721,6 +721,14 @@ describe.skipIf(!url)("Postgres", () => {
     expect(await audit.usernames("MY-TEAM")).toEqual(["jordan", "sam"]);
     expect(await audit.prune(new Date("2026-11-15T00:00:00Z"))).toBe(1);
     expect(await audit.list({ limit: 10 })).toHaveLength(2);
+    // Retro card writes by others, left out when asked (#593).
+    const cards = "/api/v1/retros/r1/cards";
+    for (const path of [cards, `${cards}/c1/votes`, "/api/v1/retros/r1/actions"])
+      await audit.add(entry("2026-11-22T09:00:00.000Z", { group: "cards", path }));
+    const paths = async (noCardsBut: number) =>
+      (await audit.list({ group: "cards", noCardsBut, limit: 10 })).map((e) => e.path);
+    expect(await paths(4)).toEqual(["/api/v1/retros/r1/actions"]);
+    expect(await paths(3)).toHaveLength(3);
   });
 
   it("stores people's own standup days per team (#133)", async () => {
