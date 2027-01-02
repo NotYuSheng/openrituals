@@ -22,3 +22,27 @@ export const CARD_PLACEHOLDER: Record<RetroColumn, string> = {
     "Now what: the first step",
   ].join("\n"),
 };
+
+/**
+ * A card's text as Markdown (#343): bold, lists, links, #tickets and @people, line breaks kept.
+ * The What / So what / Now what labels show bold whether or not they were written so.
+ */
+export function cardMarkdown(text: string): string {
+  let fenced = false;
+  return text
+    .split("\n")
+    .map((line) => {
+      // Inside a fenced block, or indented as code: as written.
+      if (/^\s{0,3}(```|~~~)/.test(line)) {
+        fenced = !fenced;
+        return line;
+      }
+      if (fenced || /^( {4}|\t)/.test(line)) return line;
+      // At the start, after a list mark or a quote mark too.
+      return line.replace(
+        /^(\s{0,3}(?:[-*+]\s+|\d+[.)]\s+|>\s*)?)(What|So what|Now what):/i,
+        (_m, lead: string, label: string) => `${lead}**${label}:**`,
+      );
+    })
+    .join("\n");
+}

@@ -64,7 +64,7 @@ import { Avatar } from "./Avatar.js";
 import { fetchParsed, send } from "./api.js";
 import { GitLabUrlContext, GuideLink } from "./GuideLink.js";
 import { IconAction } from "./IconAction.js";
-import { WhatPeopleSaid } from "./LastActionAnswers.js";
+import { ActionAndCard, WhatPeopleSaid } from "./LastActionAnswers.js";
 import { Markdown, WritePreview } from "./Markdown.js";
 import { NextRitualLine } from "./NextRitual.js";
 import { pageHref, SETTINGS_CHANGED, useUrlRequest } from "./nav.js";
@@ -72,7 +72,7 @@ import { RetroHelp } from "./RetroHelp.js";
 import { dayText, earlyMoveQuestion, RetroSteps, StepGuide } from "./RetroSteps.js";
 import { RetroTimer } from "./RetroTimer.js";
 import { localToday } from "./Roadmap.js";
-import { CARD_PLACEHOLDER, COLUMN_LOOK } from "./retroLook.js";
+import { CARD_PLACEHOLDER, COLUMN_LOOK, cardMarkdown } from "./retroLook.js";
 import { SayStepWhen } from "./SayStepWhen.js";
 import { refContext } from "./StandupRefs.js";
 import { openingSprint } from "./standupLayout.js";
@@ -839,54 +839,27 @@ function LastAction({
         : null;
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 text-sm">
-      {/* The card it came from is the title (#370), its column in the heading too so it's
-          heard with it; the action, what was agreed, under it. Without a card's title, the
-          action is the title. */}
-      <h5 className="flex flex-col gap-1">
-        {a.from && (
-          <span
-            className={cn(
-              "text-xs font-semibold uppercase tracking-wide",
-              COLUMN_LOOK[a.from.column].ink,
-            )}
-          >
-            {COLUMN_NAMES[a.from.column]}
-            <span className="sr-only">: </span>
-          </span>
-        )}
-        <span className="text-[15px] font-bold leading-snug">{a.from?.title || a.text}</span>
-      </h5>
-      {a.from?.title && (
-        <p className="text-ink-2">
-          <span className="font-semibold">Action:</span> {a.text}
+      <ActionAndCard
+        text={a.text}
+        card={a.from}
+        assignedTo={a.owner && who}
+        you={false}
+        ctx={useCardContext()}
+      />
+      {(a.dueDate || a.issue || a.carriedOverFrom) && (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
+          {a.dueDate && <span>{dueText(a.dueDate)}</span>}
+          {a.issue && (
+            <span>
+              <a href={a.issue.url} target="_blank" rel="noreferrer noopener">
+                {a.issue.ref}
+              </a>
+              {issueState && ` ${issueState}`}
+            </span>
+          )}
+          {a.carriedOverFrom && <span>Carried over from {a.carriedOverFrom}</span>}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        {a.owner ? (
-          <Avatar name={who} url={person?.avatarUrl ?? null} size={28} />
-        ) : (
-          <span
-            aria-hidden="true"
-            className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-ink-2"
-          >
-            <Users className="size-4" />
-          </span>
-        )}
-        <strong className="font-semibold">{who}</strong>
-        {a.dueDate && <span className="text-muted-foreground">· {dueText(a.dueDate)}</span>}
-        {a.issue && (
-          <span className="text-muted-foreground">
-            ·{" "}
-            <a href={a.issue.url} target="_blank" rel="noreferrer noopener">
-              {a.issue.ref}
-            </a>
-            {issueState && ` ${issueState}`}
-          </span>
-        )}
-        {a.carriedOverFrom && (
-          <span className="text-muted-foreground">· carried over from {a.carriedOverFrom}</span>
-        )}
-      </div>
       <WhatPeopleSaid answers={a.answers} />
       {s.lead ? (
         <div className="flex flex-wrap gap-1.5 [&_button]:min-h-11 [&_button]:rounded-md [&_button]:border [&_button]:border-input [&_button]:bg-card [&_button]:px-3 [&_button]:text-sm">
@@ -2340,30 +2313,6 @@ const RetroGroup = createContext<{ group: string; projects: string[]; people: st
   projects: [],
   people: [],
 });
-
-/**
- * A card's text as Markdown (#343): bold, lists, links, #tickets and @people, line breaks kept.
- * The What / So what / Now what labels show bold whether or not they were written so.
- */
-export function cardMarkdown(text: string): string {
-  let fenced = false;
-  return text
-    .split("\n")
-    .map((line) => {
-      // Inside a fenced block, or indented as code: as written.
-      if (/^\s{0,3}(```|~~~)/.test(line)) {
-        fenced = !fenced;
-        return line;
-      }
-      if (fenced || /^( {4}|\t)/.test(line)) return line;
-      // At the start, after a list mark or a quote mark too.
-      return line.replace(
-        /^(\s{0,3}(?:[-*+]\s+|\d+[.)]\s+|>\s*)?)(What|So what|Now what):/i,
-        (_m, lead: string, label: string) => `${lead}**${label}:**`,
-      );
-    })
-    .join("\n");
-}
 
 /** The cards' links, from the team (#343). */
 function useCardContext() {

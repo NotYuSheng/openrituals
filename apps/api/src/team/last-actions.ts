@@ -1,9 +1,9 @@
-import type { LastAction, PrepCheck } from "@openrituals/shared";
+import type { ActionCard, LastAction, PrepCheck } from "@openrituals/shared";
 import type { Session } from "../auth/sessions.js";
 import type { GitLabClient } from "../gitlab/client.js";
 import type { Member, Team } from "./directory.js";
 import { issueState } from "./prep-checks.js";
-import type { ActionRow, AnswerRow, RetroRow, RetroStore } from "./retro-store.js";
+import type { ActionCardRow, ActionRow, AnswerRow, RetroRow, RetroStore } from "./retro-store.js";
 import { stored } from "./routes.js";
 
 /**
@@ -52,6 +52,20 @@ export async function lastRetro(
   };
 }
 
+/** An action's card as people see it (#597): its writer by name, where the card shows one. */
+export const cardOf = (team: Team, c: ActionCardRow | undefined): ActionCard | null =>
+  c
+    ? {
+        column: c.column,
+        text: c.text,
+        author:
+          c.authorId === null
+            ? null
+            : (team.everyone.find((m) => m.gitlabUserId === c.authorId)?.name ??
+              "Someone who left"),
+      }
+    : null;
+
 /** Whether there's anything to ask: not once this sprint's retro is over. */
 export const asksAbout = (last: LastRetro) =>
   last.retro?.phase !== "done" && last.actions.length > 0;
@@ -90,6 +104,7 @@ export async function lastActionsCheck(
   const carried = new Set(
     before ? (await stored(deps.retros.actions(before.id))).map((a) => a.id) : [],
   );
+  const cards = await stored(deps.retros.actionCards(previous.id));
   const read = new Set(last.actions.filter((a) => a.issue).slice(0, READ_CAP));
   const actions: LastAction[] = await Promise.all(
     last.actions.map(async (a) => {
@@ -108,6 +123,7 @@ export async function lastActionsCheck(
               name: team.everyone.find((m) => m.username.toLowerCase() === owner)?.name ?? a.owner,
             }
           : null,
+        card: cardOf(team, cards.get(a.id)),
         mine: owner === me.username.toLowerCase(),
         issue: a.issue
           ? {

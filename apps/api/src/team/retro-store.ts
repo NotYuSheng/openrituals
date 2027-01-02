@@ -79,6 +79,14 @@ export type RetroUpdate = {
 };
 
 /** Where retros live. Every change bumps the retro's version, which events carry. */
+/** The card an action came from (#597). */
+export interface ActionCardRow {
+  column: RetroColumn;
+  text: string;
+  /** null when it was written anonymously, or its retro hides authors. */
+  authorId: number | null;
+}
+
 /** What someone said about an action before the next retro (#594). */
 export interface AnswerRow {
   actionId: string;
@@ -183,6 +191,11 @@ export interface RetroStore {
     change: Partial<Pick<ActionRow, "text" | "owner" | "dueDate">>,
   ): Promise<boolean>;
   deleteAction(retroId: string, actionId: string): Promise<boolean>;
+  /**
+   * The card each of a retro's actions was agreed on (#597), by action ID; one carried over
+   * leads back to the card it first came from. The author only where the card shows one.
+   */
+  actionCards(retroId: string): Promise<Map<string, ActionCardRow>>;
   /** What people said about a retro's actions (#594), first answered first. */
   answers(retroId: string): Promise<AnswerRow[]>;
   /** Sets someone's answer on an action; null takes it back. */
@@ -235,6 +248,9 @@ const fromRetro = (r: RetroDbRow): RetroRow => ({
 
 const RETRO = `id, group_id, milestone_id, milestone_title, milestone_due::text as milestone_due,
   phase, timer_ends_at, timer_paused_left, timer_total, hide_authors, voting, phase_order, cards_while_writing, steps, version, created_at`;
+
+/** How many retros back an action's card is looked for (#597). */
+const MOST_CARRIED = 50;
 
 export class PgRetroStore implements RetroStore {
   constructor(private readonly sql: Sql) {}
@@ -524,6 +540,35 @@ export class PgRetroStore implements RetroStore {
       delete from retro_actions where retro_id = ${retroId}::uuid
         and carried_from = ${carriedFrom}::uuid`;
     return res.count > 0;
+  }
+
+  async actionCards(retroId: string) {
+    const rows = await this.sql<
+      { id: string; column_name: RetroColumn; text: string; author_id: string | null }[]
+    >`
+      with recursive back as (
+        select id, card_id, carried_from, 0 as steps
+        from retro_actions where retro_id = ${retroId}::uuid
+        union all
+        select b.id, a.card_id, a.carried_from, b.steps + 1
+        from back b join retro_actions a on a.id = b.carried_from
+        where b.card_id is null and b.steps < ${MOST_CARRIED}
+      )
+      select b.id, c.column_name, c.text,
+        case when c.named and not r.hide_authors then c.author_id end as author_id
+      from back b
+        join retro_cards c on c.id = b.card_id
+        join retros r on r.id = c.retro_id`;
+    return new Map(
+      rows.map((r) => [
+        r.id,
+        {
+          column: r.column_name,
+          text: r.text,
+          authorId: r.author_id === null ? null : Number(r.author_id),
+        },
+      ]),
+    );
   }
 
   async answers(retroId: string) {
@@ -831,6 +876,24 @@ export class MemoryRetroStore implements RetroStore {
       (x) => x.retroId === retroId && x.carriedFrom === carriedFrom,
     );
     return copy ? this.#actions.delete(copy.id) : false;
+  }
+  async actionCards(retroId: string) {
+    const out = new Map<string, ActionCardRow>();
+    for (const a of this.#actions.values()) {
+      if (a.retroId !== retroId) continue;
+      let from: (ActionRow & { retroId: string }) | undefined = a;
+      for (let i = 0; from && !from.cardId && i < MOST_CARRIED; i++)
+        from = from.carriedFrom ? this.#actions.get(from.carriedFrom) : undefined;
+      const card = from?.cardId ? this.#cards.get(from.cardId) : undefined;
+      if (!card) continue;
+      const shown = card.named && !this.#retros.get(card.retroId)?.hideAuthors;
+      out.set(a.id, {
+        column: card.column,
+        text: card.text,
+        authorId: shown ? card.authorId : null,
+      });
+    }
+    return out;
   }
   async answers(retroId: string) {
     return [...this.#answers.values()].filter(

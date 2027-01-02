@@ -2,18 +2,26 @@ import {
   ACTION_ANSWER_NAMES,
   ACTION_ANSWERS,
   type ActionAnswer,
+  type ActionCard,
+  COLUMN_NAMES,
+  cardTitle,
   type LastAction,
   type Prep,
   PrepSchema,
+  type RefContext,
   type RetroActionAnswer,
 } from "@openrituals/shared";
 import { Check, CircleHelp, CircleSlash2, Contrast } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { type ReactNode, useContext, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./Avatar.js";
 import { send } from "./api.js";
+import { GitLabUrlContext } from "./GuideLink.js";
+import { Markdown } from "./Markdown.js";
+import { COLUMN_LOOK, cardMarkdown } from "./retroLook.js";
+import { refContext } from "./StandupRefs.js";
 
 /** Each answer's mark and ink (#594): told apart by mark and word, not only by colour. */
 const LOOK: Record<ActionAnswer, { Icon: typeof Check; ink: string }> = {
@@ -40,6 +48,11 @@ export function LastActionAnswers({
   today: string;
   tickPrep: (save: () => Promise<Prep>) => Promise<void>;
 }) {
+  const gitlabUrl = useContext(GitLabUrlContext);
+  const ctx = {
+    ...refContext({ choices: [], projects: [], groupPath: group }, []),
+    gitlabUrl,
+  };
   // One save after another, whichever row it's from: each answer comes back with the whole
   // list, and one worked out before another was saved would show it unanswered.
   const last = useRef<Promise<unknown>>(Promise.resolve());
@@ -68,6 +81,7 @@ export function LastActionAnswers({
           <Row
             key={a.id}
             action={a}
+            ctx={ctx}
             save={(answer, note) =>
               inTurn(() =>
                 tickPrep(async () =>
@@ -94,9 +108,11 @@ export function LastActionAnswers({
 
 function Row({
   action: a,
+  ctx,
   save,
 }: {
   action: LastAction;
+  ctx: RefContext;
   save: (answer: ActionAnswer | null, note: string) => Promise<void>;
 }) {
   const id = useId();
@@ -129,17 +145,18 @@ function Row({
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
       <div className="flex flex-col gap-0.5">
-        <p id={`${id}-t`} className="font-semibold">
-          {a.text}
-        </p>
-        <p className="flex flex-wrap items-center gap-x-1.5 text-muted-foreground">
-          <span className="font-semibold text-ink-2">
-            {a.mine ? "Yours" : (a.owner?.name ?? "Whole team")}
-          </span>
-          {a.carriedOverFrom && <span>· carried over from {a.carriedOverFrom}</span>}
+        <ActionAndCard
+          id={`${id}-t`}
+          text={a.text}
+          card={a.card}
+          assignedTo={a.owner?.name ?? null}
+          you={a.mine}
+          ctx={ctx}
+        />
+        <p className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
+          {a.carriedOverFrom && <span>Carried over from {a.carriedOverFrom}</span>}
           {a.issue && (
             <span>
-              ·{" "}
               <a
                 href={a.issue.url}
                 target="_blank"
@@ -213,6 +230,77 @@ function Row({
         </p>
       )}
     </li>
+  );
+}
+
+/**
+ * One of the last retro's actions with the whole card it was agreed on (#597), so it says what it
+ * was about; then who wrote the card and who is to do it, each labelled.
+ */
+export function ActionAndCard({
+  id,
+  text,
+  card,
+  assignedTo,
+  you,
+  ctx,
+}: {
+  id?: string;
+  text: string;
+  card: ActionCard | null;
+  /** Their name; null for the whole team. */
+  assignedTo: string | null;
+  you: boolean;
+  ctx: RefContext;
+}) {
+  const { title, rest } = card ? cardTitle(card.text) : { title: null, rest: "" };
+  return (
+    <div className="flex flex-col gap-2">
+      {card && (
+        <div className="flex flex-col gap-1">
+          <p
+            className={cn(
+              "text-xs font-semibold uppercase tracking-wide",
+              COLUMN_LOOK[card.column].ink,
+            )}
+          >
+            {COLUMN_NAMES[card.column]}
+            <span className="sr-only"> card</span>
+          </p>
+          {title && (
+            <div className="text-[15px] font-bold leading-snug">
+              <Markdown text={title} ctx={ctx} />
+            </div>
+          )}
+          {rest.trim() && (
+            <Markdown
+              text={cardMarkdown(rest)}
+              ctx={ctx}
+              className="gap-1 text-ink-2 [&_li]:leading-normal [&_p]:leading-normal"
+            />
+          )}
+        </div>
+      )}
+      <p id={id} className={cn(card ? "border-l-2 border-primary pl-2.5" : "text-[15px]")}>
+        {card && <span className="font-semibold">Action agreed: </span>}
+        <span className={cn(!card && "font-bold")}>{text}</span>
+      </p>
+      <dl className="flex flex-wrap gap-x-4 gap-y-0.5">
+        {card && <Labelled label="Created by">{card.author ?? "Anonymous"}</Labelled>}
+        <Labelled label="Assigned to">
+          {assignedTo ? `${assignedTo}${you ? " (you)" : ""}` : "Everyone in the team"}
+        </Labelled>
+      </dl>
+    </div>
+  );
+}
+
+function Labelled({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex gap-1">
+      <dt className="text-muted-foreground">{label}:</dt>
+      <dd className="font-semibold">{children}</dd>
+    </div>
   );
 }
 

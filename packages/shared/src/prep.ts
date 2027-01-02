@@ -244,6 +244,19 @@ export const ACTION_ANSWER_NAMES: Record<ActionAnswer, string> = {
   not_sure: "Not sure",
 };
 
+/** The card one of the last retro's actions was agreed on (#597). */
+export const ActionCardSchema = z
+  .object({
+    column: z.enum(["keep", "change", "try"]),
+    text: z.string().meta({ description: "The whole card, as written (Markdown)" }),
+    author: z.string().nullable().meta({
+      description: "Who wrote it; null when it was written anonymously",
+      example: "Sam",
+    }),
+  })
+  .meta({ id: "ActionCard" });
+export type ActionCard = z.infer<typeof ActionCardSchema>;
+
 export const LastActionSchema = z
   .object({
     id: z.string(),
@@ -253,6 +266,10 @@ export const LastActionSchema = z
       .nullable()
       .meta({ description: "Whose it is; null for the whole team's" }),
     mine: z.boolean().meta({ description: "You own it" }),
+    card: ActionCardSchema.nullable().meta({
+      description:
+        "The card it was agreed on (#597): for one carried over, the card it first came from",
+    }),
     issue: z
       .object({
         ref: z.string(),
