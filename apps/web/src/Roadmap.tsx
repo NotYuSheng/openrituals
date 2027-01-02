@@ -894,11 +894,11 @@ export function Tray({
     <>
       <TrayGroup
         id="tray-h"
-        title="Can't be placed on the timeline"
+        title={finished ? "Started, but no start date" : "No due date"}
         hint={
           finished
-            ? "Being worked on, but GitLab doesn't say since when: set their start date."
-            : "These tickets are on the milestone but have no due date."
+            ? "They have a progress label or time logged. Set a start date in GitLab to put them on the timeline."
+            : "Set a due date in GitLab to put them on the timeline."
         }
         items={items.filter((t) => t.missing.includes(needed))}
       />
@@ -1187,7 +1187,8 @@ function EmptyNotes({
         <p className="relative px-4 py-3 text-muted-foreground">
           {layout.unplacedCount} more ticket{layout.unplacedCount === 1 ? " has" : "s have"} no{" "}
           {layout.dueDateMeans === "finished" ? "start" : "due"} date and{" "}
-          {layout.unplacedCount === 1 ? "is" : "are"} listed under "Can't be placed on the timeline"
+          {layout.unplacedCount === 1 ? "is" : "are"} listed under "
+          {layout.dueDateMeans === "finished" ? "Started, but no start date" : "No due date"}"
           below.
         </p>
       )}
