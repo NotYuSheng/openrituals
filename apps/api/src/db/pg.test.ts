@@ -279,7 +279,7 @@ describe.skipIf(!url)("Postgres", () => {
     const own = { id: 5, path: "my-team" };
     expect(
       await store.holidays(["my-team", "my-team/core"], own, "2026-12-01", "2026-12-31"),
-    ).toEqual([{ date: "2026-12-25", name: "Winter Day", calendarId: c.id }]);
+    ).toEqual([{ date: "2026-12-25", name: "Winter Day", off: "all", calendarId: c.id }]);
     expect(await store.calendars(["my-team"], own)).toHaveLength(1);
     expect(await store.calendars([], own)).toEqual([]);
     // A different group at the same path (after a rename) doesn't see it...
@@ -300,6 +300,25 @@ describe.skipIf(!url)("Postgres", () => {
     const replaced = await store.replaceHolidays(c.id, many, 2);
     expect(replaced).toMatchObject({ holidays: 1500, importedBy: 2, firstDate: "2026-01-01" });
     expect(await store.replaceHolidays("not-a-uuid", [], 2)).toBeNull();
+    // Added by hand (#599), in a calendar of their own; one a date, whole or half.
+    const hand = { groupId: 91, groupPath: "by-hand" };
+    const mine = () =>
+      store.holidays(["by-hand"], { id: 91, path: "by-hand" }, "2026-12-01", "2027-01-31");
+    await Promise.all([
+      store.setHoliday(hand, "2026-12-24", { name: "Eve", off: "pm" }, 4),
+      store.setHoliday(hand, "2026-12-31", { name: "Year's end", off: "all" }, 4),
+    ]);
+    await store.setHoliday(hand, "2026-12-31", { name: "Year's end", off: "pm" }, 4);
+    expect((await mine()).map((h) => [h.date, h.off])).toEqual([
+      ["2026-12-24", "pm"],
+      ["2026-12-31", "pm"],
+    ]);
+    const [cal] = await store.calendars(["by-hand"], { id: 91, path: "by-hand" });
+    expect(cal).toMatchObject({ byHand: true, holidays: 2 });
+    expect(await store.calendarDays(cal?.id as string)).toHaveLength(2);
+    await store.setHoliday(hand, "2026-12-24", null, 4);
+    await store.setHoliday(hand, "2026-12-31", null, 4);
+    expect(await store.calendars(["by-hand"], { id: 91, path: "by-hand" })).toEqual([]);
 
     expect(await store.deleteCalendar(c.id)).toBe(true);
     expect(await store.getCalendar(c.id)).toBeNull();

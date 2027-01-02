@@ -9,6 +9,7 @@ import {
   dayAvailability,
   daysBetween,
   doesTheWork,
+  holidayDates,
   latenessOf,
   MAX_RANGE_DAYS,
   type MemberSettings,
@@ -1229,7 +1230,7 @@ export function registerStandupRoutes(
           standupDays: standupDaysFor(settings.standup.days, ownDays.get(m.gitlabUserId), m.works),
         })),
         timeOff,
-        holidays: new Set(holidays.map((h) => h.date)),
+        holidays: holidayDates(holidays),
         entries: mine,
         from,
         to,
@@ -1651,7 +1652,7 @@ export function registerStandupRoutes(
           changes: patterns.get(m.gitlabUserId) ?? [],
         })),
         timeOff,
-        holidays: new Set(holidays.map((h) => h.date)),
+        holidays: holidayDates(holidays),
         entries: mine,
         days,
         today: day,
@@ -2547,7 +2548,7 @@ async function standupDaysIn(
   const theirs = standupDaysFor(teamDays, ownDays.get(userId), works);
   // Not for someone who doesn't do the work (#313, #479 review): they have their own alone.
   const days = withTeamDays && works ? theirs.map((d, i) => d || Boolean(teamDays[i])) : theirs;
-  const holidaySet = new Set(holidays.map((h) => h.date));
+  const holidaySet = holidayDates(holidays);
   for (let d = first; d <= last; d = addDays(d, 1)) {
     if (!days[weekdayIndex(d)]) continue;
     const day = dayAvailability(

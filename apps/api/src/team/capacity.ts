@@ -5,6 +5,7 @@ import {
   DEFAULT_PATTERN,
   daysBetween,
   HOURS_PER_DAY,
+  holidayDates,
   MAX_RANGE_DAYS,
   patternOn,
   sprintCapacity,
@@ -97,7 +98,7 @@ export async function loadSprintInput(
       : { ...sprint, milestone: { ...sprint.milestone, startDate: null, dueDate: null } },
     people,
     timeOff,
-    holidays: new Set(holidays.map((h) => h.date)),
+    holidays: holidayDates(holidays),
     today: q.today,
     // Listed with their work, without days (#313).
     notCounted: team.members.filter((m) => !m.works).map((m) => m.username),

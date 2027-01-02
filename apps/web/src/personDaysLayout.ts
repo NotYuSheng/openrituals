@@ -3,6 +3,7 @@ import {
   addDays,
   DEFAULT_STATUS_LABELS,
   dayAvailability,
+  holidayDates,
   isStarted,
   type Person,
   patternsOf,
@@ -11,6 +12,7 @@ import {
   type StatusLabels,
   timeOffType,
 } from "@openrituals/shared";
+import { holidayNames } from "./availabilityLayout.js";
 import { hiddenSet, personOf } from "./roadmapLayout.js";
 
 /** One of someone's days in a sprint (#575): what they posted, or why there's nothing. */
@@ -41,7 +43,7 @@ export function personDays(
     entries.filter((e) => e.gitlabUserId === person.gitlabUserId).map((e) => [e.date, e]),
   );
   const timeOff = data.timeOff.filter((t) => t.gitlabUserId === person.gitlabUserId);
-  const holidays = new Set(data.holidays.map((h) => h.date));
+  const holidays = holidayDates(data.holidays);
   const patterns = patternsOf(person);
   const out: PersonDay[] = [];
   for (let date = range.from; date <= range.to; date = addDays(date, 1)) {
@@ -49,7 +51,7 @@ export function personDays(
     const entry = posted && !posted.notWorking ? posted : null;
     const day = dayAvailability(date, patterns, timeOff, holidays);
     if (!posted && day.usual === 0) continue;
-    const holiday = data.holidays.find((h) => h.date === date);
+    const holiday = holidayNames(data.holidays).get(date)?.join(", ");
     const leave = [
       ...new Set(
         timeOff
@@ -60,7 +62,10 @@ export function personDays(
           ),
       ),
     ].join(", ");
-    const why = holiday ? `Public holiday: ${holiday.name}` : leave;
+    // On a half day both can be why (#599).
+    const why = [holiday && `Public holiday: ${holiday}`, !day.holiday && leave]
+      .filter(Boolean)
+      .join(" · ");
     if (entry) out.push({ date, entry, note: why || null, off: false });
     else if (posted) out.push({ date, entry: null, note: why || "Not working", off: true });
     else if (day.usual > 0 && day.available <= 0)

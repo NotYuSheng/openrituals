@@ -304,8 +304,9 @@ export const PlanningResponseSchema = z
   .object({
     group: z.string(),
     milestone: MilestoneSchema,
-    workingDays: z.number().int().nullable().meta({
-      description: "Working days in the sprint after public holidays (Monday to Friday)",
+    workingDays: z.number().nullable().meta({
+      description:
+        "Working days in the sprint after public holidays (Monday to Friday); a half-day holiday leaves half",
     }),
     goal: z.string(),
     goalParts: z.array(z.string()).default([]).meta({ description: "The goal's parts (#480)" }),

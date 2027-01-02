@@ -3,6 +3,8 @@ import {
   HolidayCalendarsResponseSchema,
   type HolidayImportResult,
   HolidayImportResultSchema,
+  type HolidayOff,
+  holidayTitle,
   MAX_ICS_BYTES,
 } from "@openrituals/shared";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -22,6 +24,8 @@ import { fetchParsed, send } from "./api.js";
 import { SETTINGS_CHANGED } from "./nav.js";
 import { SettingsLink } from "./SettingsFields.js";
 import { Field } from "./ui.js";
+
+type HandDay = HolidayCalendar["days"][number];
 
 const shortDate = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
@@ -65,6 +69,8 @@ export function HolidayCalendars({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  /** The day being added or changed by hand (#599). */
+  const [editing, setEditing] = useState<HandDay | "new" | null>(null);
   const seq = useRef(0);
   const q = `group=${encodeURIComponent(group)}`;
 
@@ -117,6 +123,19 @@ export function HolidayCalendars({
     }
   };
 
+  const removeDay = async (d: HandDay) => {
+    setBusyId(d.date);
+    setStatus("");
+    try {
+      await send("DELETE", `/api/v1/availability/holidays/${d.date}?${q}`);
+      changed(`Removed ${d.name}, ${shortDate(d.date)}.`);
+    } catch (err) {
+      setStatus((err as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <section
       aria-labelledby="hc-h"
@@ -127,9 +146,12 @@ export function HolidayCalendars({
           Public holidays
         </h3>
         {lead && (
-          <Button className="ml-auto" onClick={() => setImporting(true)}>
-            Import holidays
-          </Button>
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setEditing("new")}>
+              Add a day
+            </Button>
+            <Button onClick={() => setImporting(true)}>Import holidays</Button>
+          </div>
         )}
       </div>
       {error && (
@@ -141,7 +163,7 @@ export function HolidayCalendars({
         <p className="text-sm text-muted-foreground">
           No holiday calendars yet.{" "}
           {lead
-            ? "Import one from an .ics address or file; it applies to this group and every group below it."
+            ? "Import one from an .ics address or file, or add days by hand; they apply to this group and every group below it."
             : "A Maintainer or Owner of the group can import one."}
         </p>
       )}
@@ -161,7 +183,9 @@ export function HolidayCalendars({
                     `, ${shortDate(c.firstDate)} – ${shortDate(c.lastDate)}`}
                   {c.group !== group.toLowerCase() && ` · from ${c.group}`}
                   {" · "}
-                  {c.source === "file" ? (
+                  {c.source === "hand" ? (
+                    "by a lead"
+                  ) : c.source === "file" ? (
                     "uploaded file"
                   ) : c.url ? (
                     <a href={c.url} rel="noreferrer noopener" target="_blank">
@@ -173,7 +197,44 @@ export function HolidayCalendars({
                   {` · updated ${shortDate(c.importedAt.slice(0, 10))}`}
                 </span>
               </div>
-              {c.editable && (
+              {c.source === "hand" && (
+                <ul className="flex basis-full flex-col">
+                  {c.days.map((d) => (
+                    <li key={d.date} className="flex flex-wrap items-center gap-x-2 text-sm">
+                      <span className="w-28 shrink-0 text-ink-2">{shortDate(d.date)}</span>
+                      <span className="min-w-0 flex-1 basis-40">{holidayTitle(d)}</span>
+                      {c.editable && (
+                        <span className="flex gap-1">
+                          <Button
+                            variant="ghost"
+                            className="min-h-11"
+                            onClick={() => setEditing(d)}
+                          >
+                            Change
+                            <span className="sr-only">
+                              {" "}
+                              {d.name}, {shortDate(d.date)}
+                            </span>
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            className="min-h-11"
+                            disabled={busyId === d.date}
+                            onClick={() => void removeDay(d)}
+                          >
+                            Remove
+                            <span className="sr-only">
+                              {" "}
+                              {d.name}, {shortDate(d.date)}
+                            </span>
+                          </Button>
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {c.editable && c.source !== "hand" && (
                 <div className="flex flex-wrap gap-2">
                   {c.source === "url" && (
                     <Button variant="outline" disabled={busyId === c.id} onClick={() => refresh(c)}>
@@ -207,6 +268,19 @@ export function HolidayCalendars({
       <p className="text-sm text-muted-foreground" aria-live="polite">
         {status}
       </p>
+      {editing && (
+        <DayDialog
+          group={group}
+          day={editing === "new" ? null : editing}
+          taken={(calendars ?? []).flatMap((c) =>
+            c.source === "hand" && c.group === group.toLowerCase() ? c.days : [],
+          )}
+          onClose={(message) => {
+            setEditing(null);
+            if (message) changed(message);
+          }}
+        />
+      )}
       {importing && (
         <ImportDialog
           group={group}
@@ -217,6 +291,136 @@ export function HolidayCalendars({
         />
       )}
     </section>
+  );
+}
+
+const OFF_LABEL: Record<HolidayOff, string> = {
+  all: "The whole day",
+  pm: "The afternoon (everyone works the morning)",
+  am: "The morning (everyone works the afternoon)",
+};
+
+/** Adds a day off for everyone by hand, whole or half, or changes one (#599). */
+function DayDialog({
+  group,
+  day,
+  taken,
+  onClose,
+}: {
+  group: string;
+  day: HandDay | null;
+  /** The days there are already: adding on one of their dates replaces it. */
+  taken: readonly HandDay[];
+  onClose: (message: string | null) => void;
+}) {
+  const id = useId();
+  const [date, setDate] = useState(day?.date ?? "");
+  const [name, setName] = useState(day?.name ?? "");
+  const [off, setOff] = useState<HolidayOff>(day?.off ?? "all");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const q = `group=${encodeURIComponent(group)}`;
+  const replaces = taken.find((d) => d.date === date && d.date !== day?.date);
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await send("PUT", `/api/v1/availability/holidays/${date}?${q}`, { name: name.trim(), off });
+      // Moved to another date: the old one goes once the new one is there.
+      if (day && day.date !== date)
+        await send("DELETE", `/api/v1/availability/holidays/${day.date}?${q}`);
+      onClose(`Saved ${name.trim()}, ${shortDate(date)}.`);
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose(null)}>
+      <DialogContent
+        onInteractOutside={(e) => e.preventDefault()}
+        showCloseButton={!busy}
+        className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
+      >
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{day ? "Change this day" : "Add a day off for everyone"}</DialogTitle>
+          </DialogHeader>
+          <DialogDescription>
+            It applies to everyone in {group} and every group below it, and comes off their
+            available days.
+          </DialogDescription>
+          <Field label="Date">
+            {(fid) => (
+              <Input
+                id={fid}
+                type="date"
+                required
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="Name">
+            {(fid) => (
+              <Input
+                id={fid}
+                required
+                maxLength={200}
+                placeholder="New Year's Eve"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            )}
+          </Field>
+          <fieldset className="flex flex-col gap-1">
+            <legend className="mb-1 text-sm font-medium">What's off</legend>
+            <RadioGroup
+              value={off}
+              onValueChange={(v) => setOff(v as HolidayOff)}
+              className="gap-0"
+            >
+              {(["all", "pm", "am"] as const).map((x) => (
+                <Label
+                  key={x}
+                  htmlFor={`${id}-${x}`}
+                  className="flex min-h-11 cursor-pointer items-center gap-3 font-normal"
+                >
+                  <RadioGroupItem id={`${id}-${x}`} value={x} />
+                  {OFF_LABEL[x]}
+                </Label>
+              ))}
+            </RadioGroup>
+          </fieldset>
+          {replaces && (
+            <p className="text-sm text-amber-ink">
+              This replaces {replaces.name}, which is on that date already.
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-warn-ink">
+              {error}
+            </p>
+          )}
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={() => onClose(null)} disabled={busy}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? "Saving…" : "Save"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -408,7 +612,7 @@ export function HolidaySummary({ group }: { group: string }) {
         ? "couldn't be loaded."
         : calendars === null
           ? "loading…"
-          : `${holidaySummary(calendars)}. They count as days off for everyone.`}{" "}
+          : `${holidaySummary(calendars)}. They count for everyone, a half day as half.`}{" "}
       <SettingsLink group={group} section="time-off" className="inline-flex min-h-11 items-center">
         Manage them in Settings
       </SettingsLink>

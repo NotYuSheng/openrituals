@@ -5,6 +5,7 @@ import {
   dayAvailability,
   daysBetween,
   hasBlockers,
+  holidayDates,
   type Lateness,
   latenessOf,
   mentionsIn,
@@ -40,15 +41,17 @@ export function offReason(
   const timeOff = data.timeOff.filter(
     (t) => t.gitlabUserId === gitlabUserId && t.startDate <= date && t.endDate >= date,
   );
-  const holiday = data.holidays.find((h) => h.date === date);
-  const d = dayAvailability(date, patternsOf(person), timeOff, new Set(holiday ? [date] : []));
+  const d = dayAvailability(date, patternsOf(person), timeOff, holidayDates(data.holidays));
   if (d.available > 0) return null;
   // The most basic reason first: a day they never work, then a holiday, then time off.
   if (d.usual === 0) return "not one of your working days";
-  if (holiday) return `a public holiday (${holiday.name})`;
+  if (d.holiday)
+    return `a public holiday (${data.holidays.find((h) => h.date === date)?.name ?? ""})`;
   const kinds = [
     ...new Set(timeOff.map((t) => timeOffType(data.types, t.kind).name.toLowerCase())),
   ];
+  // A half day for everyone and the other half off (#599).
+  if (d.halfHoliday) kinds.push("a half-day public holiday");
   return kinds.join(" and ") || "time off";
 }
 

@@ -1195,6 +1195,16 @@
           "name": {
             "type": "string"
           },
+          "off": {
+            "type": "string",
+            "enum": [
+              "all",
+              "am",
+              "pm"
+            ],
+            "default": "all",
+            "description": "What's off: the whole day, the morning (am) or the afternoon (pm)"
+          },
           "calendarId": {
             "type": "string"
           }
@@ -1437,9 +1447,41 @@
             "type": "string",
             "enum": [
               "url",
-              "file"
+              "file",
+              "hand"
             ],
-            "description": "Imported from an address or a file"
+            "description": "Imported from an address or a file, or its days added by hand (#599)"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "off": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "am",
+                    "pm"
+                  ],
+                  "default": "all",
+                  "description": "What's off: the whole day, the morning (am) or the afternoon (pm)"
+                }
+              },
+              "required": [
+                "date",
+                "name"
+              ]
+            },
+            "default": [],
+            "description": "The days added by hand, by date; empty for an imported calendar"
           },
           "url": {
             "type": [
@@ -1546,6 +1588,30 @@
         },
         "required": [
           "name"
+        ]
+      },
+      "HolidayInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "example": "New Year's Eve"
+          },
+          "off": {
+            "type": "string",
+            "enum": [
+              "all",
+              "am",
+              "pm"
+            ],
+            "description": "What's off: the whole day, the morning (am) or the afternoon (pm)"
+          }
+        },
+        "required": [
+          "name",
+          "off"
         ]
       },
       "CapacityResponse": {
@@ -4625,10 +4691,10 @@
           },
           "workingDays": {
             "type": [
-              "integer",
+              "number",
               "null"
             ],
-            "description": "Working days in the sprint after public holidays (Monday to Friday)"
+            "description": "Working days in the sprint after public holidays (Monday to Friday); a half-day holiday leaves half"
           },
           "goal": {
             "type": "string"
@@ -16507,6 +16573,229 @@
           },
           "422": {
             "description": "The calendar couldn't be fetched or read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/availability/holidays/{date}": {
+      "put": {
+        "tags": [
+          "team"
+        ],
+        "summary": "Add a holiday for the whole group by hand: a whole day, or half of one (leads only)",
+        "description": "One a date: adding again on the same date changes it. Imported ones are apart.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "example": "2026-12-24"
+            },
+            "required": true,
+            "name": "date",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HolidayInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitLab rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitLab could not be reached or returned an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "team"
+        ],
+        "summary": "Remove the holiday added by hand on a date (leads only)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "example": "2026-12-24"
+            },
+            "required": true,
+            "name": "date",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Group full path",
+              "example": "my-team"
+            },
+            "required": true,
+            "description": "Group full path",
+            "name": "group",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the GitLab session has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the group, or only a lead may do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group, person or entry not found",
             "content": {
               "application/json": {
                 "schema": {

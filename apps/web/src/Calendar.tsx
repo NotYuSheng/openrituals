@@ -950,7 +950,7 @@ export function CalendarView({
               )}
               <DialogDescription className="text-sm text-muted-foreground [&_a]:text-primary [&_a]:underline">
                 {detail?.kind === "holiday"
-                  ? "It counts as a day off for everyone. Leads manage holiday calendars in Settings."
+                  ? "It counts for everyone in capacity: a day off, or half of one. Leads manage holiday calendars in Settings."
                   : "It counts in capacity."}
               </DialogDescription>
               {/* Changed here (#264): your own, or anyone's if you're a lead. */}

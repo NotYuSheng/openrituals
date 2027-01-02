@@ -386,10 +386,18 @@ export const MAX_ICS_BYTES = 2_000_000;
 /** Most holidays one calendar can hold. */
 export const MAX_HOLIDAYS_PER_CALENDAR = 5_000;
 
+/** Which part of the day is off (#599): all of it, the morning, or the afternoon. */
+export const HOLIDAY_OFF = ["all", "am", "pm"] as const;
+export type HolidayOff = (typeof HOLIDAY_OFF)[number];
+const holidayOff = z.enum(HOLIDAY_OFF).meta({
+  description: "What's off: the whole day, the morning (am) or the afternoon (pm)",
+});
+
 export const HolidaySchema = z
   .object({
     date: isoDate,
     name: z.string(),
+    off: holidayOff.default("all"),
     calendarId: z.string(),
   })
   .meta({ id: "Holiday" });
@@ -404,7 +412,13 @@ export const HolidayCalendarSchema = z
       example: "my-team",
     }),
     groupId: z.number().int().meta({ description: "GitLab ID of that group" }),
-    source: z.enum(["url", "file"]).meta({ description: "Imported from an address or a file" }),
+    source: z.enum(["url", "file", "hand"]).meta({
+      description: "Imported from an address or a file, or its days added by hand (#599)",
+    }),
+    days: z
+      .array(HolidaySchema.omit({ calendarId: true }))
+      .default([])
+      .meta({ description: "The days added by hand, by date; empty for an imported calendar" }),
     url: z.string().nullable().meta({
       description:
         "The address, shown only to people who can change the calendar: private feed addresses often contain a secret",
@@ -420,6 +434,23 @@ export const HolidayCalendarSchema = z
   })
   .meta({ id: "HolidayCalendar" });
 export type HolidayCalendar = z.infer<typeof HolidayCalendarSchema>;
+
+/** A holiday a lead adds by hand (#599); one a date. */
+export const HolidayInputSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200).meta({ example: "New Year's Eve" }),
+    off: holidayOff,
+  })
+  .meta({ id: "HolidayInput" });
+export type HolidayInput = z.infer<typeof HolidayInputSchema>;
+
+/** A holiday's name, saying which half is worked when it's a half day (#599). */
+export const holidayTitle = (h: { name: string; off?: HolidayOff }) =>
+  h.off === "pm"
+    ? `${h.name} (working the morning only)`
+    : h.off === "am"
+      ? `${h.name} (working the afternoon only)`
+      : h.name;
 
 export const HolidayCalendarsResponseSchema = z
   .object({ calendars: z.array(HolidayCalendarSchema) })
@@ -509,16 +540,44 @@ export type TimeOffLike = Pick<TimeOff, "startDate" | "endDate" | "portion">;
 export interface DayAvailability {
   /** What the working pattern gives that day. */
   usual: number;
-  /** A public holiday: nobody works, whatever their time off. */
+  /** A whole public holiday: nobody works, whatever their time off. */
   holiday: boolean;
+  /** The half a half-day holiday takes off (#599). */
+  halfHoliday: "am" | "pm" | null;
   /** Time off or holiday that day (0, 0.5 or 1), whatever the pattern. */
   off: number;
   /** usual − off, never below 0. */
   available: number;
 }
 
-/** Dates of public holidays; anything with `has(date)`. */
-export type HolidayDates = { has(date: string): boolean };
+/** Dates of whole public holidays, with `has(date)`; and, from `holidayDates`, the half days. */
+export type HolidayDates = {
+  has(date: string): boolean;
+  /** The half that's off on a half day (#599). */
+  half?(date: string): "am" | "pm" | null;
+};
+
+/**
+ * Holidays as the counts take them (#599): on a date in more than one calendar, a whole day wins,
+ * and a morning and an afternoon make one.
+ */
+export function holidayDates(
+  holidays: readonly { date: string; off?: HolidayOff }[],
+): Required<HolidayDates> {
+  const by = new Map<string, HolidayOff>();
+  for (const h of holidays) {
+    const off = h.off ?? "all";
+    const had = by.get(h.date);
+    by.set(h.date, had && had !== off ? "all" : off);
+  }
+  return {
+    has: (date) => by.get(date) === "all",
+    half: (date) => {
+      const off = by.get(date);
+      return off === "am" || off === "pm" ? off : null;
+    },
+  };
+}
 
 const NO_HOLIDAYS: HolidayDates = new Set<string>();
 
@@ -534,8 +593,9 @@ export function dayAvailability(
   holidays: HolidayDates = NO_HOLIDAYS,
 ): DayAvailability {
   const holiday = holidays.has(date);
-  let am = holiday;
-  let pm = holiday;
+  const halfHoliday = holiday ? null : (holidays.half?.(date) ?? null);
+  let am = holiday || halfHoliday === "am";
+  let pm = holiday || halfHoliday === "pm";
   for (const t of timeOff) {
     if (date < t.startDate || date > t.endDate) continue;
     if (t.portion !== "pm") am = true;
@@ -543,7 +603,7 @@ export function dayAvailability(
   }
   const usual = patternOn(pattern, date)[weekdayIndex(date)] ?? 0;
   const off = (am ? 0.5 : 0) + (pm ? 0.5 : 0);
-  return { usual, holiday, off, available: Math.max(0, usual - off) };
+  return { usual, holiday, halfHoliday, off, available: Math.max(0, usual - off) };
 }
 
 /** Days a person can work from `from` to `to` inclusive. */

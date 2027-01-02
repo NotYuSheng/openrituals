@@ -9,6 +9,7 @@ import {
   type GoalOutcome,
   type Holiday,
   type HolidayCalendar,
+  type HolidayOff,
   MAX_PINNED,
   type Notification,
   type NotificationKind,
@@ -783,6 +784,18 @@ export interface AvailabilityStore {
     importedBy: number,
   ): Promise<StoredCalendar | null>;
   deleteCalendar(id: string): Promise<boolean>;
+  /** A calendar's days, by date. */
+  calendarDays(id: string): Promise<(HolidayRecord & { off: HolidayOff })[]>;
+  /**
+   * Sets the holiday a lead adds by hand on a date (#599), in the group's own calendar for them
+   * (made with its first); null takes it away, and the calendar with its last.
+   */
+  setHoliday(
+    group: { groupId: number; groupPath: string },
+    date: string,
+    holiday: { name: string; off: HolidayOff } | null,
+    by: number,
+  ): Promise<void>;
 }
 
 /**
@@ -806,9 +819,12 @@ export const groupScope = (id: number) => `group:${id}`;
 /** Data stored before #55 was keyed by top-level path; migration 0005 prefixed it. */
 export const legacyScope = (path: string) => `legacy:${path}`;
 
-export type HolidayRecord = { date: string; name: string };
+export type HolidayRecord = { date: string; name: string; off?: HolidayOff };
 /** A calendar as stored, with its address; routes decide who may see it and edit. */
-export type StoredCalendar = Omit<HolidayCalendar, "editable" | "source">;
+export type StoredCalendar = Omit<HolidayCalendar, "editable" | "source" | "days"> & {
+  /** Its days are added by hand (#599), not imported. */
+  byHand: boolean;
+};
 export interface StoredPush {
   id: string;
   gitlabUserId: number;
@@ -1207,6 +1223,9 @@ const fromRow = (r: TimeOffRow): TimeOff => ({
   updatedAt: r.updated_at.toISOString(),
 });
 
+/** What the calendar of holidays added by hand is called (#599). */
+const BY_HAND_NAME = "Added by hand";
+
 /** UUID shape: anything else can't exist, and Postgres would reject it with an error. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -1220,6 +1239,7 @@ interface CalendarRow {
   group_path: string;
   name: string;
   url: string | null;
+  by_hand: boolean;
   imported_by: string;
   imported_at: Date;
   holidays: number;
@@ -1233,6 +1253,7 @@ const fromCalendarRow = (r: CalendarRow): StoredCalendar => ({
   group: r.group_path,
   groupId: Number(r.group_id),
   url: r.url,
+  byHand: r.by_hand,
   holidays: Number(r.holidays),
   firstDate: r.first_date,
   lastDate: r.last_date,
@@ -2717,19 +2738,26 @@ export class PgAvailabilityStore implements AvailabilityStore {
 
   async holidays(groupPaths: string[], own: OwnGroup, from: string, to: string) {
     if (!groupPaths.length) return [];
-    const rows = await this.sql<{ date: string; name: string; calendar_id: string }[]>`
-      select h.date::text as date, h.name, h.calendar_id from holidays h
+    const rows = await this.sql<
+      { date: string; name: string; off_part: HolidayOff; calendar_id: string }[]
+    >`
+      select h.date::text as date, h.name, h.off_part, h.calendar_id from holidays h
       join holiday_calendars c on c.id = h.calendar_id
       where c.group_path = any(${groupPaths}::text[])
         and not (c.group_path = ${own.path} and c.group_id <> ${own.id})
         and h.date between ${from}::date and ${to}::date
       order by h.date, h.name`;
-    return rows.map((r) => ({ date: r.date, name: r.name, calendarId: r.calendar_id }));
+    return rows.map((r) => ({
+      date: r.date,
+      name: r.name,
+      off: r.off_part,
+      calendarId: r.calendar_id,
+    }));
   }
 
   #calendarQuery(where: ReturnType<Sql>, sql: Sql = this.sql) {
     return sql<CalendarRow[]>`
-      select c.id, c.group_id, c.group_path, c.name, c.url, c.imported_by, c.imported_at,
+      select c.id, c.group_id, c.group_path, c.name, c.url, c.by_hand, c.imported_by, c.imported_at,
         count(distinct h.date)::int as holidays, min(h.date)::text as first_date,
         max(h.date)::text as last_date
       from holiday_calendars c left join holidays h on h.calendar_id = c.id
@@ -2795,6 +2823,47 @@ export class PgAvailabilityStore implements AvailabilityStore {
     if (!UUID.test(id)) return false;
     const res = await this.sql`delete from holiday_calendars where id = ${id}::uuid`;
     return res.count > 0;
+  }
+
+  async calendarDays(id: string) {
+    if (!UUID.test(id)) return [];
+    const rows = await this.sql<{ date: string; name: string; off_part: HolidayOff }[]>`
+      select date::text as date, name, off_part from holidays
+      where calendar_id = ${id}::uuid order by date, name`;
+    return rows.map((r) => ({ date: r.date, name: r.name, off: r.off_part }));
+  }
+
+  async setHoliday(
+    group: { groupId: number; groupPath: string },
+    date: string,
+    holiday: { name: string; off: HolidayOff } | null,
+    by: number,
+  ) {
+    await this.sql.begin(async (tx) => {
+      if (!holiday) {
+        // The calendar's row is locked first, as adding does, so neither undoes the other.
+        const [c] = await tx<{ id: string }[]>`
+          select id from holiday_calendars where group_id = ${group.groupId} and by_hand
+          for update`;
+        if (!c) return;
+        await tx`delete from holidays where calendar_id = ${c.id}::uuid and date = ${date}::date`;
+        await tx`
+          delete from holiday_calendars where id = ${c.id}::uuid
+            and not exists (select 1 from holidays where calendar_id = ${c.id}::uuid)`;
+        return;
+      }
+      const [c] = await tx<{ id: string }[]>`
+        insert into holiday_calendars (group_id, group_path, name, by_hand, imported_by)
+        values (${group.groupId}, ${group.groupPath}, ${BY_HAND_NAME}, true, ${by})
+        on conflict (group_id) where by_hand
+        do update set imported_by = excluded.imported_by, imported_at = now()
+        returning id`;
+      const id = (c as { id: string }).id;
+      await tx`delete from holidays where calendar_id = ${id}::uuid and date = ${date}::date`;
+      await tx`
+        insert into holidays (calendar_id, date, name, off_part)
+        values (${id}::uuid, ${date}::date, ${holiday.name}, ${holiday.off})`;
+    });
   }
 }
 
@@ -3904,7 +3973,8 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
     const out: Holiday[] = [];
     for (const c of this.#visible(groupPaths, own)) {
       for (const h of c.days) {
-        if (h.date >= from && h.date <= to) out.push({ ...h, calendarId: c.id });
+        if (h.date >= from && h.date <= to)
+          out.push({ ...h, off: h.off ?? "all", calendarId: c.id });
       }
     }
     return out.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
@@ -3930,6 +4000,7 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
       group: c.groupPath,
       groupId: c.groupId,
       url: c.url,
+      byHand: false,
       importedBy: c.importedBy,
       importedAt: new Date().toISOString(),
       days: [...holidays],
@@ -3944,6 +4015,35 @@ export class MemoryAvailabilityStore implements AvailabilityStore {
   }
   async deleteCalendar(id: string) {
     return this.#calendars.delete(id);
+  }
+  async calendarDays(id: string) {
+    return (this.#calendars.get(id)?.days ?? [])
+      .map((d) => ({ ...d, off: d.off ?? ("all" as const) }))
+      .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+  }
+  async setHoliday(
+    group: { groupId: number; groupPath: string },
+    date: string,
+    holiday: { name: string; off: HolidayOff } | null,
+    by: number,
+  ) {
+    let c = [...this.#calendars.values()].find((x) => x.byHand && x.groupId === group.groupId);
+    if (!c) {
+      if (!holiday) return;
+      const { id } = await this.createCalendar(
+        { ...group, name: BY_HAND_NAME, url: null, importedBy: by },
+        [],
+      );
+      const made = this.#calendars.get(id);
+      if (!made) return;
+      made.byHand = true;
+      c = made;
+    }
+    c.days = c.days.filter((d) => d.date !== date);
+    if (holiday) {
+      c.days.push({ date, ...holiday });
+      Object.assign(c, { importedBy: by, importedAt: new Date().toISOString() });
+    } else if (!c.days.length) this.#calendars.delete(c.id);
   }
 
   async patterns(scope: string, userIds: number[], on = utcToday()) {

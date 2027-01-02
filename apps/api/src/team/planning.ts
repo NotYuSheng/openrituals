@@ -1,5 +1,6 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
+  availableDays,
   CommitPlanSchema,
   CommitResultSchema,
   DEFAULT_PATTERN,
@@ -258,11 +259,7 @@ async function loadPlanning(
     });
   // Team working days: Monday to Friday, less public holidays.
   const workingDays =
-    from && to
-      ? eachDay(from, to).filter(
-          (d) => dayAvailability(d, DEFAULT_PATTERN, [], input.holidays).available > 0,
-        ).length
-      : null;
+    from && to ? availableDays(DEFAULT_PATTERN, [], from, to, input.holidays) : null;
   const saved = await stored(availability.store.getPlan(team.group.id, sprint.milestone.id));
   // Planned tickets past the backlog's cap (or moved elsewhere) are looked up one by one, so
   // a long backlog never drops them from the plan.

@@ -4,6 +4,8 @@ import {
   addDays,
   daysBetween,
   type Holiday,
+  holidayDates,
+  holidayTitle,
   MAX_RANGE_DAYS,
   type Milestone,
   MilestonesResponseSchema,
@@ -117,7 +119,7 @@ export function comingUp(data: AvailabilityResponse, today: string) {
         id: `h:${h.date}:${h.name}`,
         start: h.date,
         when: rangeText(h.date, h.date),
-        what: `Public holiday: ${h.name}`,
+        what: `Public holiday: ${holidayTitle(h)}`,
       })),
   ];
   return items.sort((a, b) => a.start.localeCompare(b.start)).slice(0, 8);
@@ -649,6 +651,7 @@ function Legend({ types }: { types: readonly TimeOffType[] }) {
         </li>
       ))}
       {item(CELL.holiday, "H", "Public holiday")}
+      {item(CELL.holiday, "H½", "Half-day holiday")}
       {first && (
         <>
           <li className="flex items-center gap-1.5">
@@ -858,15 +861,11 @@ export function TimeOffDialog({
   );
   const checking = outside && extra?.key !== extraKey;
   const range = { from: data.from, to: data.to };
-  const holidayDates = new Set(data.holidays.map((h) => h.date));
-  if (outside && extra?.key === extraKey) for (const h of extra.holidays) holidayDates.add(h.date);
-  const impact = previewImpact(
-    person,
-    others,
-    { startDate, endDate, portion },
-    range,
-    holidayDates,
+  const daysOff = holidayDates(
+    // The same one in both lists counts once: a date's halves are taken together.
+    outside && extra?.key === extraKey ? [...data.holidays, ...extra.holidays] : data.holidays,
   );
+  const impact = previewImpact(person, others, { startDate, endDate, portion }, range, daysOff);
   const sameDay = data.timeOff.filter(
     (t) =>
       t.gitlabUserId === initialPerson.gitlabUserId && t.startDate <= date && t.endDate >= date,
