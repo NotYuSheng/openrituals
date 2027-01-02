@@ -27,7 +27,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Button } from "@/components/ui/button";
-import { CharsLeft, LEFT_SHOWN } from "@/components/ui/char-limit";
+import { CharsLeft } from "@/components/ui/char-limit";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { RefineText } from "./Assist.js";
@@ -649,33 +649,27 @@ export function TeamConversationPanel({
               tall && "relative items-center [&>*]:order-4 [&>button]:order-2 [&>span]:order-1",
             )}
           >
-            <Button
-              type="submit"
-              className={cn(
-                "min-h-11",
-                tall && "!order-4",
-                tall && draft.length < TEAM_MESSAGE_MAX - LEFT_SHOWN && "ml-auto",
+            {/* Together, so they stay at the end when the row wraps (#617 review). */}
+            <div className={cn("flex items-center gap-2", tall && "!order-3 ml-auto")}>
+              {tall && (
+                <CharsLeft id={`${id}-new-count`} length={draft.length} max={TEAM_MESSAGE_MAX} />
               )}
-              disabled={busy || attachNew.busy || !draft.trim()}
-            >
-              {busy ? (
-                "Posting…"
-              ) : tall ? (
-                <>
-                  Post<span className="sr-only"> to the team</span>
-                </>
-              ) : (
-                "Post to the team"
-              )}
-            </Button>
-            {tall && (
-              <CharsLeft
-                id={`${id}-new-count`}
-                length={draft.length}
-                max={TEAM_MESSAGE_MAX}
-                className="!order-3 ml-auto"
-              />
-            )}
+              <Button
+                type="submit"
+                className="min-h-11"
+                disabled={busy || attachNew.busy || !draft.trim()}
+              >
+                {busy ? (
+                  "Posting…"
+                ) : tall ? (
+                  <>
+                    Post<span className="sr-only"> to the team</span>
+                  </>
+                ) : (
+                  "Post to the team"
+                )}
+              </Button>
+            </div>
             {attachNew.button}
             <RefineText group={group} kind="team" text={draft} ctx={ctx} onUse={setDraft} />
           </div>

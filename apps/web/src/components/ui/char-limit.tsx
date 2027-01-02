@@ -44,7 +44,7 @@ export function CharLimit({
 }
 
 /** Characters left when a brief count starts to show (#616). */
-export const LEFT_SHOWN = 2000;
+const LEFT_SHOWN = 2000;
 
 /**
  * The count where room is short (#616), to sit in a row with other things: "500 left", and only
