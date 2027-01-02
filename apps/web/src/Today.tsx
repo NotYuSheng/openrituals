@@ -1273,7 +1273,11 @@ export function PrepCard({
             checked={i.done}
             // Found done by its check (#254): nothing to tick, and nothing to untick. Not
             // disabled while a tick saves (a disabled box drops keyboard focus): ignored instead.
-            disabled={i.check?.state === "done" && !i.ticked}
+            disabled={
+              (i.check?.state === "done" && !i.ticked) ||
+              // Done by answering (#594), not by hand.
+              Boolean(i.check?.actions?.length)
+            }
             onChange={(v) => {
               if (busy === null) void tick(i.id, v);
             }}

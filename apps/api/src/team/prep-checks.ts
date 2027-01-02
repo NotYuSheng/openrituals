@@ -2,7 +2,6 @@ import {
   COLUMN_NAMES,
   followUpDue,
   followUpText,
-  type LastAction,
   type PrepCheck,
   plannedDue,
   quietDays,
@@ -21,7 +20,7 @@ import type { SprintService } from "../sprints/service.js";
 import type { Member, Team } from "./directory.js";
 import { estimateDays, estimateSetter, estimateToConfirm } from "./estimates.js";
 import { ownMilestone } from "./planning.js";
-import type { RetroRow, RetroStore } from "./retro-store.js";
+import type { RetroStore } from "./retro-store.js";
 import { type AvailabilityDeps, scopeOf, stored } from "./routes.js";
 
 /**
@@ -100,91 +99,6 @@ export function notUpToDate(
   // Only work that has started can have time to log.
   const started = i.state === "closed" || status !== "not_started";
   return started && i.timeEstimate > 0 && i.timeSpent === 0 ? "no time logged" : null;
-}
-
-/**
- * The actions agreed at the last retro (#594), with what this person said of each: the item is
- * done once they've answered them all. Whether an action's issue is closed is shown, not decided
- * from: an issue can be closed with the habit it was about never kept.
- */
-async function lastRetroActions(
-  deps: Deps,
-  retros: RetroStore,
-  session: Session,
-  team: Team,
-  me: Member,
-  previous: RetroRow,
-): Promise<PrepCheck> {
-  const [all, said, before] = await stored(
-    Promise.all([
-      retros.actions(previous.id),
-      retros.answers(previous.id),
-      retros.previous(team.group.id, previous),
-    ]),
-  );
-  const approved = all.filter((a) => a.status === "approved");
-  if (!approved.length) {
-    return {
-      state: "done",
-      summary: `No actions were agreed at ${previous.milestoneTitle}'s retro`,
-      items: [],
-      actions: [],
-    };
-  }
-  const carried = new Set(
-    before && approved.some((a) => a.carriedFrom)
-      ? (await stored(retros.actions(before.id))).map((a) => a.id)
-      : [],
-  );
-  const { gitlab } = deps;
-  const read = new Set(approved.filter((a) => a.issue).slice(0, READ_CAP));
-  const myName = me.username.toLowerCase();
-  const actions: LastAction[] = await Promise.all(
-    approved.map(async (a) => {
-      const mine = said.find((x) => x.actionId === a.id && x.userId === me.gitlabUserId);
-      const state =
-        gitlab && a.issue && read.has(a)
-          ? await issueState(gitlab, session, a.issue).catch(() => null)
-          : null;
-      const owner = a.owner?.toLowerCase();
-      return {
-        id: a.id,
-        text: a.text,
-        owner: a.owner
-          ? {
-              username: a.owner,
-              name: team.everyone.find((m) => m.username.toLowerCase() === owner)?.name ?? a.owner,
-            }
-          : null,
-        mine: owner === myName,
-        issue: a.issue
-          ? {
-              ref: a.issue.ref,
-              url: a.issue.url,
-              state: state === "opened" ? "open" : state === "closed" ? "closed" : null,
-            }
-          : null,
-        carriedOverFrom:
-          before && a.carriedFrom && carried.has(a.carriedFrom) ? before.milestoneTitle : null,
-        answer: mine?.answer ?? null,
-        note: mine?.note ?? "",
-      };
-    }),
-  );
-  return lastActionsCheck(actions, previous.milestoneTitle);
-}
-
-/** The item's check, from what this person has answered so far. */
-export function lastActionsCheck(actions: LastAction[], sprint: string): PrepCheck {
-  const toSay = actions.filter((a) => !a.answer).length;
-  return {
-    state: toSay ? "todo" : "done",
-    summary: toSay
-      ? `${toSay === actions.length ? "" : `${toSay} of `}${plural(actions.length, "action")} from ${sprint}'s retro to answer`
-      : `You've answered for ${actions.length === 1 ? "the action" : `all ${actions.length} actions`} from ${sprint}'s retro`,
-    items: [],
-    actions,
-  };
 }
 
 export async function prepChecks(
@@ -308,17 +222,6 @@ export async function prepChecks(
         items: [],
       };
     }
-    // Last retro's actions: everyone says how each went (#594).
-    // The retro before this sprint's: by its sprint's due date, as `previous` orders them.
-    const due = sprint.milestone.dueDate ?? day;
-    const previous = retro
-      ? await stored(deps.retros.previous(team.group.id, retro))
-      : (retros
-          .filter((r) => r.milestoneId !== milestoneId && r.milestoneDue && r.milestoneDue < due)
-          .sort((a, b) => (b.milestoneDue ?? "").localeCompare(a.milestoneDue ?? ""))[0] ?? null);
-    out["retro-actions"] = previous
-      ? await lastRetroActions(deps, deps.retros, session, team, me, previous)
-      : { state: "done", summary: "No retro before this one", items: [], actions: [] };
   }
 
   // The next sprint's tickets not started yet (#390): what refinement is about. Ones already in
@@ -561,7 +464,7 @@ async function readDescription(gitlab: GitLabClient, session: Session, i: Sprint
 }
 
 /** A retro action's issue state ("opened" or "closed"), as the person. */
-async function issueState(
+export async function issueState(
   gitlab: GitLabClient,
   session: Session,
   issue: { projectId: number; iid: number },

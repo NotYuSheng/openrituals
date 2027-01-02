@@ -3919,21 +3919,36 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     const now = (
       await (await as("jordan").send("POST", `/api/v1/retros?${G}`, { milestone: M })).json()
     ).retro as { id: string; version: number };
-    // Answered one by one; the last answer ticks the item, taking one back unticks it.
+    // Answered one by one: done with the last answer, and not once one is taken back.
     const first = await say("sam", ids[0] as string, { answer: "partly", note: " Twice " });
     expect(first.status).toBe(200);
     expect(pick(await first.json())).toMatchObject({
       done: false,
       check: { state: "todo", summary: "4 of 5 actions from Sprint 1's retro to answer" },
     });
-    for (const id of ids.slice(1)) await say("sam", id, { answer: "done" });
+    // However many at once.
+    await Promise.all(ids.slice(1).map((id) => say("sam", id, { answer: "done" })));
+    const ready = async () =>
+      (await (await as("alex").get(`/api/v1/prep/team?${G}&today=2026-11-25`)).json()).people.find(
+        (p: { username: string }) => p.username === "sam",
+      ).ticked;
+    expect(await ready()).toBe(1);
     expect(await item("sam")).toMatchObject({
       done: true,
-      ticked: true,
+      ticked: false,
       check: { state: "done", summary: "You've answered for all 5 actions from Sprint 1's retro" },
     });
     await say("sam", ids[1] as string, { answer: null });
     expect(await item("sam")).toMatchObject({ done: false, ticked: false });
+    expect(await ready()).toBe(0);
+    // A tick by hand doesn't stand in for the answers.
+    await as("sam").send("PUT", `/api/v1/prep/ticks?${G}&today=2026-11-25`, {
+      milestone: M,
+      item: "retro-actions",
+      done: true,
+    });
+    expect(await item("sam")).toMatchObject({ done: false });
+    expect(await ready()).toBe(0);
     // Somebody else's answers are their own; an answer can change.
     expect((await item("jordan"))?.check.actions.every((a) => a.answer === null)).toBe(true);
     await say("jordan", ids[0] as string, { answer: "done" });
@@ -3959,6 +3974,14 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect((await say("sam", ids[0] as string, { answer: "done" }, "nope")).status).toBe(404);
     expect((await say("sam", crypto.randomUUID(), { answer: "done" })).status).toBe(404);
     expect((await say("sam", ids[0] as string, { answer: "maybe" })).status).toBe(400);
+    // Nor once this sprint's retro is over: nobody would see it.
+    await retroStore.update(now.id, { phase: "done" });
+    expect((await item("sam"))?.check).toEqual({
+      state: "done",
+      summary: "Sprint 2's retro is finished",
+      items: [],
+    });
+    expect((await say("sam", ids[0] as string, { answer: "done" })).status).toBe(404);
   });
 
   it("says which of last retro's actions had been carried over already (#594)", async () => {
@@ -3983,6 +4006,15 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
         ).json()
       ).retro.id as string;
     const [older, last] = [await open(0), await open(1)];
+    // Not "no actions" while that retro is still to be finished.
+    const check = async () =>
+      (await (await as("sam").get(`/api/v1/prep?${G}&today=2026-11-25`)).json()).items.find(
+        (i: { id: string }) => i.id === "retro-actions",
+      ).check;
+    expect(await check()).toMatchObject({
+      state: "info",
+      summary: "Sprint 1's retro isn't finished yet: its actions show here once it is",
+    });
     const old = await retroStore.addAction(
       older,
       { text: "Look at the board weekly", owner: null, cardId: null, dueDate: null },
@@ -3995,9 +4027,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     );
     await retroStore.claimAction(last, copy?.id as string);
     await retroStore.approveAction(last, copy?.id as string, null);
-    const body = await (await as("sam").get(`/api/v1/prep?${G}&today=2026-11-25`)).json();
-    const found = body.items.find((i: { id: string }) => i.id === "retro-actions");
-    expect(found.check.actions).toMatchObject([
+    expect((await check()).actions).toMatchObject([
       { text: "Look at the board weekly", carriedOverFrom: "Sprint 0" },
     ]);
   });

@@ -938,7 +938,7 @@ The built-in items are also checked from the sprint's data (#254, `check` on eac
 links: your tickets in the sprint open past their due date, open with no status label, or
 estimated with no time logged; your done tickets whose acceptance criteria (task list) aren't
 all ticked, or that have none; your unfinished tickets, to comment on; the cards you've written
-in the sprint's retro (listed, but ticked by hand: only you know you've nothing more to add, #351); every action agreed at the last retro, to answer done, partly, not done or not sure with a note (`PUT /api/v1/prep/last-actions/{id}`, #594), which ticks the item once all are answered and shows by name at the retro;
+in the sprint's retro (listed, but ticked by hand: only you know you've nothing more to add, #351); every action agreed at the last retro, to answer done, partly, not done or not sure with a note (`PUT /api/v1/prep/last-actions/{id}`, #594), which is done once all are answered (never by a tick, here or in who's ready) and shows by name at the retro;
 your tickets in the next sprint not started yet that miss any of the team's ready checks (why,
 criteria, your own estimate, priority, #390); whether your working pattern is entered, and
 your time off in the next sprint; and for the backlog's owner (leads, or a product owner), the

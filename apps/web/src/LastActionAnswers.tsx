@@ -8,7 +8,7 @@ import {
   type RetroActionAnswer,
 } from "@openrituals/shared";
 import { Check, CircleHelp, CircleSlash2, Contrast } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -40,6 +40,14 @@ export function LastActionAnswers({
   today: string;
   tickPrep: (save: () => Promise<Prep>) => Promise<void>;
 }) {
+  // One save after another, whichever row it's from: each answer comes back with the whole
+  // list, and one worked out before another was saved would show it unanswered.
+  const last = useRef<Promise<unknown>>(Promise.resolve());
+  const inTurn = (save: () => Promise<void>) => {
+    const mine = last.current.then(save);
+    last.current = mine.catch(() => undefined);
+    return mine;
+  };
   return (
     <div className="mb-1.5 ml-7 flex flex-col gap-2 text-sm max-sm:ml-0">
       <div className="flex flex-col gap-0.5">
@@ -50,7 +58,10 @@ export function LastActionAnswers({
           {check.state === "done" && <span aria-hidden="true">✓ </span>}
           {check.summary}
         </p>
-        <p className="text-muted-foreground">Your team sees who answered what, in the retro.</p>
+        <p className="text-muted-foreground">
+          This is ticked once you've answered them all. Your team sees who answered what, in the
+          retro.
+        </p>
       </div>
       <ul className="flex flex-col gap-2">
         {(check.actions ?? []).map((a) => (
@@ -58,16 +69,18 @@ export function LastActionAnswers({
             key={a.id}
             action={a}
             save={(answer, note) =>
-              tickPrep(async () =>
-                PrepSchema.parse(
-                  await send(
-                    "PUT",
-                    `/api/v1/prep/last-actions/${a.id}?${new URLSearchParams({
-                      group,
-                      today,
-                      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-                    })}`,
-                    { milestone, answer, note },
+              inTurn(() =>
+                tickPrep(async () =>
+                  PrepSchema.parse(
+                    await send(
+                      "PUT",
+                      `/api/v1/prep/last-actions/${a.id}?${new URLSearchParams({
+                        group,
+                        today,
+                        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                      })}`,
+                      { milestone, answer, note },
+                    ),
                   ),
                 ),
               )
@@ -88,6 +101,12 @@ function Row({
 }) {
   const id = useId();
   const [note, setNote] = useState(a.note);
+  // A note saved elsewhere (Today, a phone) shows here too, unless one is being written.
+  const [known, setKnown] = useState(a.note);
+  if (a.note !== known) {
+    setKnown(a.note);
+    if (note.trim() === known) setNote(a.note);
+  }
   // What's being saved shows at once.
   const [pending, setPending] = useState<ActionAnswer | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);

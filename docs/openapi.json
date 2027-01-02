@@ -22024,7 +22024,7 @@
           "rituals"
         ],
         "summary": "Say how one of the last retro's actions went, before the next retro (#594): done, partly, not done or not sure",
-        "description": "The actions are on your checklist's `retro-actions` item, under `check.actions`, once it shows. The retro shows who answered what. Answering them all ticks the item.",
+        "description": "The actions are on your checklist's `retro-actions` item, under `check.actions`, once it shows. The retro shows who answered what. The item is done once you've answered them all.",
         "parameters": [
           {
             "schema": {
