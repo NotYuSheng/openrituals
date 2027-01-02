@@ -117,6 +117,10 @@ describe("stageAdvice", () => {
     expect(said(ticket(["status::Backlog"], { state: "closed" }))).toEqual([
       "Closed in GitLab, but still Backlog",
     ]);
+    const all = ["status::Backlog", "status::To Do", "status::Review"];
+    expect(said(ticket(all, { state: "closed" }))).toEqual([
+      "Closed in GitLab, but still Backlog, To Do and Review",
+    ]);
     expect(said(ticket(["status::Done"]))).toEqual(["Done, but still open"]);
   });
 
