@@ -162,6 +162,7 @@ export function ConversationPage({
           milestone={shown?.id ?? null}
           current={sprint?.id ?? null}
           title={earlier ? (shown?.title ?? null) : null}
+          onCurrent={() => setChosen(null)}
           me={me}
           lead={lead}
           refTeam={refTeam}

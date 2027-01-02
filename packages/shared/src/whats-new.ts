@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2027-01-02-box-in-every-sprint",
+    date: "2027-01-02",
+    title: "Write to the team from any sprint's conversation",
+    text: "The box to write in no longer disappears when you choose an earlier sprint. A new message goes to the current sprint, and you're taken there; a reply stays with what it answers.",
+    area: "Team conversation",
+  },
+  {
     id: "2027-01-02-undated-in-rows",
     date: "2027-01-02",
     title: "Tickets with no dates are in their person's row on the roadmap",
