@@ -604,6 +604,8 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
     checkStatuses: p.checkStatuses,
     uncheckedLabels: p.uncheckedLabels.join(", "),
     backlogUnassigned: p.backlogUnassigned,
+    epicsAssigned: p.epicsAssigned,
+    closedNeedsComment: p.closedNeedsComment,
     readyLabels: ready.labels.join(", "),
     readyNeeds: ready.needs as ReadyCheck[],
     priorityLabels: ready.priorityLabels.join(", "),
@@ -639,6 +641,8 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
               checkStatuses: draft.checkStatuses,
               uncheckedLabels: splitLabels(draft.uncheckedLabels),
               backlogUnassigned: draft.backlogUnassigned,
+              epicsAssigned: draft.epicsAssigned,
+              closedNeedsComment: draft.closedNeedsComment,
             },
             session: {
               ready: {
@@ -867,9 +871,19 @@ export function SprintsSection({ group, settings, editable, onSaved }: SectionPr
               checked={draft.backlogUnassigned}
               onChange={(v) => set({ backlogUnassigned: v })}
             />
+            <Check
+              label="A ticket closed as not needed should have a comment saying why"
+              checked={draft.closedNeedsComment}
+              onChange={(v) => set({ closedNeedsComment: v })}
+            />
+            <Check
+              label="An epic in progress should have somebody assigned"
+              checked={draft.epicsAssigned}
+              onChange={(v) => set({ epicsAssigned: v })}
+            />
             <Field
-              label="Never check tickets labelled (comma-separated)"
-              hint="For ones that don't follow these steps, such as epics."
+              label="Labels of epics (comma-separated)"
+              hint="And of any others that run across sprints. None of the other checks apply to them."
             >
               {(id, hint) => (
                 <Input

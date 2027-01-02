@@ -197,8 +197,13 @@ any more), with Blocked and Waiting beside it. `stageAdvice` says what doesn't f
 or Backlog ticket in a sprint, one being worked on in no sprint or with nobody assigned, two stages at
 once, a closed ticket still labelled as open work, or Done with boxes not ticked (GitLab's own count; ones
 marked `[~]` aren't in it). `GET /api/v1/ticket-checks` gives the same for agents, with open tickets in no
-sprint. It's advice: nothing is written. `checkStatuses` turns it off, `uncheckedLabels` (epic) are left
-out, and `backlogUnassigned` is whether a backlog ticket should have nobody assigned.
+sprint. It's advice: nothing is written. `checkStatuses` turns it off, and
+`backlogUnassigned` is whether a backlog ticket should have nobody assigned. Epics (the type, or an
+`uncheckedLabels` label) are only checked for somebody assigned while in progress (`epicsAssigned`).
+A sprint ticket closed with the Closed status and no comment is listed with who closed it
+(`closedNeedsComment`): one REST read of the milestone's closed issues, made only when there is such a
+ticket, skipping those GitLab says were moved or are duplicates. If that read fails, the other checks
+still answer.
 
 **Status labels.** Ticket status (in progress, review, blocked, waiting, done) comes from labels the team
 maps in its settings (`statusLabels`; defaults cover `status::…`, `workflow::…` and plain

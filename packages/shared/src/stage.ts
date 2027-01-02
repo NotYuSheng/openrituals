@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { SprintItemSchema } from "./sprints.js";
+import { PersonSchema, SprintItemSchema } from "./sprints.js";
 import { labelledStatuses, type StatusLabels } from "./status.js";
 
 /**
@@ -45,6 +45,8 @@ export interface StageRules {
     checkStatuses: boolean;
     uncheckedLabels: readonly string[];
     backlogUnassigned: boolean;
+    epicsAssigned: boolean;
+    closedNeedsComment: boolean;
   };
   session: { ready: { labels: readonly string[] } };
   members: { notPeople: readonly string[] };
@@ -138,18 +140,42 @@ export const StageAdviceSchema = z
   .meta({ id: "StageAdvice" });
 export type StageAdvice = z.infer<typeof StageAdviceSchema>;
 
+/** A ticket closed with nothing on it saying why: no comment, not moved, not a duplicate. */
+export const UnexplainedClosingSchema = z
+  .object({ by: PersonSchema.nullable().meta({ description: "Who closed it, if GitLab says" }) })
+  .meta({ id: "UnexplainedClosing" });
+export type UnexplainedClosing = z.infer<typeof UnexplainedClosingSchema>;
+
 /** What doesn't fit about a ticket's status, and what to do; empty when it's as it should be. */
 export function stageAdvice(
   item: Omit<z.infer<typeof SprintItemSchema>, "ref">,
   rules: StageRules,
   inSprint: boolean,
+  /** When it was closed with nothing saying why; only GitLab's comments tell. */
+  unexplained: UnexplainedClosing | null = null,
 ): StageAdvice[] {
   const { planning } = rules;
-  if (!planning.checkStatuses || item.type === "MergeRequest" || item.type === "Epic") return [];
-  const unchecked = new Set(planning.uncheckedLabels.map((l) => l.toLowerCase()));
-  if (item.labels.some((l) => unchecked.has(l.toLowerCase()))) return [];
-
+  if (!planning.checkStatuses || item.type === "MergeRequest") return [];
   const stages = ticketStages(item, rules);
+  const people = new Set(rules.members.notPeople.map((u) => u.toLowerCase()));
+  const isPerson = (p: { username: string }) => !people.has(p.username.toLowerCase());
+  const assigned = item.assignees.some(isPerson);
+  const unchecked = new Set(planning.uncheckedLabels.map((l) => l.toLowerCase()));
+  if (item.type === "Epic" || item.labels.some((l) => unchecked.has(l.toLowerCase()))) {
+    // It runs across sprints, so the rest doesn't fit; but work going on has someone leading it.
+    return planning.epicsAssigned &&
+      item.state === "open" &&
+      stages.includes("in_progress") &&
+      !assigned
+      ? [
+          {
+            problem: `${stageName("in_progress", rules)}, but nobody assigned`,
+            fix: "Assign whoever is leading it",
+          },
+        ]
+      : [];
+  }
+
   const name = (s: TicketStage) => stageName(s, rules);
   const ended = stages.find((s) => s === "done" || s === "closed");
   const openBoxes = item.tasks ? item.tasks.total - item.tasks.done : 0;
@@ -167,6 +193,16 @@ export function stageAdvice(
       : [];
 
   if (item.state === "closed") {
+    const closer = unexplained?.by && isPerson(unexplained.by) ? unexplained.by.name : null;
+    const why: StageAdvice[] =
+      unexplained && planning.closedNeedsComment && ended === "closed"
+        ? [
+            {
+              problem: `${name("closed")}, with no comment saying why`,
+              fix: `${closer ? `For ${closer}, who closed it: add` : "Add"} a comment saying why it isn't needed any more`,
+            },
+          ]
+        : [];
     const left = stages.filter((s) => s !== "done" && s !== "closed" && s !== "ready");
     if (left.length > 0) {
       const still = left
@@ -180,10 +216,11 @@ export function stageAdvice(
             ? `Take ${still} off`
             : "Change it to Done, or to Closed if it wasn't needed any more",
         },
+        ...why,
         ...boxes,
       ];
     }
-    return boxes;
+    return [...why, ...boxes];
   }
 
   if (stages.length > 1) {
@@ -191,8 +228,6 @@ export function stageAdvice(
       { problem: `Has ${stages.length} statuses: ${stages.map(name).join(", ")}`, fix: "Keep one" },
     ];
   }
-  const people = new Set(rules.members.notPeople.map((u) => u.toLowerCase()));
-  const assigned = item.assignees.some((a) => !people.has(a.username.toLowerCase()));
   const logged = item.timeSpent > 0;
   const stage = stages[0];
   const unassigned = (s: TicketStage): StageAdvice[] =>
@@ -297,6 +332,9 @@ export function stageAdvice(
 export const CheckedTicketSchema = SprintItemSchema.extend({
   stage: TicketStageSchema.nullable().meta({ description: "null: no status label" }),
   advice: z.array(StageAdviceSchema).meta({ description: "What doesn't fit, and what to do" }),
+  unexplained: UnexplainedClosingSchema.nullable()
+    .default(null)
+    .meta({ description: "Set when it was closed as not needed with nothing saying why" }),
 }).meta({ id: "CheckedTicket" });
 export type CheckedTicket = z.infer<typeof CheckedTicketSchema>;
 

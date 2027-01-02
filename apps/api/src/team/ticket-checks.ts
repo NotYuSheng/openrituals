@@ -51,10 +51,25 @@ export function registerTicketCheckRoutes(
         sprint.data.milestone.state === "active"
           ? await sprints.backlog(session, team.group.path)
           : { items: [], truncated: false };
+      // Only when one was closed as not needed: a read of its own. An extra, so the rest of the
+      // checks don't wait on it working.
+      const dropped =
+        rules.planning.closedNeedsComment &&
+        sprint.data.items.some(
+          (i) => i.state === "closed" && ticketStage(i, rules).stage === "closed",
+        );
+      const closings = dropped
+        ? await sprints
+            .unexplainedClosings(session, team.group.path, sprint.data.milestone.title)
+            .catch(() => null)
+        : null;
       const check = (items: readonly SprintItem[], inSprint: boolean): CheckedTicket[] =>
         items.flatMap((i) => {
-          const advice = stageAdvice(i, rules, inSprint);
-          return advice.length ? [{ ...i, stage: ticketStage(i, rules).stage, advice }] : [];
+          const { stage } = ticketStage(i, rules);
+          const unexplained =
+            (i.state === "closed" && stage === "closed" && closings?.get(i.ref)) || null;
+          const advice = stageAdvice(i, rules, inSprint, unexplained);
+          return advice.length ? [{ ...i, stage, advice, unexplained }] : [];
         });
       return c.json(
         {

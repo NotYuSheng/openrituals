@@ -57,6 +57,11 @@ export class SprintService {
     return this.source.backlog(session, group);
   }
 
+  /** A milestone's tickets closed with nothing saying why, with who closed each, read fresh. */
+  unexplainedClosings(session: Session, group: string, milestoneTitle: string) {
+    return this.source.unexplainedClosings(session, group, milestoneTitle);
+  }
+
   /** A person's open tickets across the group, in a sprint or not (#273), read fresh. */
   assigned(session: Session, group: string, username: string) {
     return this.source.assigned(session, group, username);

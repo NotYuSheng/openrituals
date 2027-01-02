@@ -102,7 +102,7 @@ export const MCP_TOOLS: ToolDef[] = [
     name: "ticket_checks",
     method: "get",
     path: "/api/v1/ticket-checks",
-    hint: "Tickets whose status label doesn't fit where they are, each with what's wrong and what to do. Advice: tell your person, and change GitLab only if they ask.",
+    hint: "Tickets whose status label doesn't fit where they are, each with what's wrong and what to do; `unexplained` says who closed one with no comment saying why. Advice: tell your person, and change GitLab only if they ask.",
   },
   { name: "sprint_plan", method: "get", path: "/api/v1/plans" },
   { name: "my_drafts", method: "get", path: "/api/v1/drafts" },

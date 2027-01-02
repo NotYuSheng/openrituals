@@ -254,6 +254,54 @@ export class GitLabSprintSource {
   }
 
   /**
+   * A milestone's tickets closed with nothing on them saying why, by ref, with who closed each.
+   * GitLab itself says why for one moved to another project or closed as a duplicate. REST:
+   * GraphQL doesn't say who closed it. Read fresh, at most a few pages.
+   */
+  async unexplainedClosings(
+    session: Session,
+    group: string,
+    milestoneTitle: string,
+  ): Promise<Map<string, { by: Person | null }>> {
+    const found = new Map<string, { by: Person | null }>();
+    for (let page = 1; page <= MAX_BACKLOG_PAGES; page++) {
+      const q = new URLSearchParams({
+        milestone: milestoneTitle,
+        state: "closed",
+        per_page: "100",
+        page: String(page),
+      });
+      const res = await this.client.fetch(
+        session,
+        `/api/v4/groups/${encodeURIComponent(group)}/issues?${q}`,
+      );
+      if (!res.ok) throw new GitLabError(`GitLab answered ${res.status}`, res.status);
+      const issues = (await res.json()) as {
+        references: { full: string };
+        user_notes_count: number;
+        moved_to_id?: number | null;
+        closed_by?: { username: string; name: string; avatar_url: string | null } | null;
+        _links?: { closed_as_duplicate_of?: string | null };
+      }[];
+      for (const i of issues) {
+        if (i.user_notes_count > 0 || i.moved_to_id || i._links?.closed_as_duplicate_of) continue;
+        const by = i.closed_by;
+        found.set(i.references.full, {
+          by: by
+            ? {
+                username: by.username,
+                name: by.name,
+                avatarUrl: by.avatar_url ? this.#absolute(by.avatar_url) : null,
+              }
+            : null,
+        });
+      }
+      if (issues.length < 100) break;
+    }
+    return found;
+  }
+
+  /**
    * A person's open tickets across the group, in a sprint or not, each with its milestone
    * (#273). Read fresh, at most a few pages.
    */

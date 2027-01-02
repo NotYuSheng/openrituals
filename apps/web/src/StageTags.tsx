@@ -9,6 +9,7 @@ import {
   type TicketChecks,
   TicketChecksSchema,
   ticketStage,
+  type UnexplainedClosing,
 } from "@openrituals/shared";
 import { ChevronRight, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -58,11 +59,38 @@ export function StageTags({
 }
 
 /** The sprint's tickets whose status doesn't fit, worked out as the API does. */
-export const toFix = (items: readonly SprintItem[], rules: StageRules): CheckedTicket[] =>
+export const toFix = (
+  items: readonly SprintItem[],
+  rules: StageRules,
+  /** Those closed with nothing saying why, as the API found them. */
+  closings: ReadonlyMap<string, UnexplainedClosing> = new Map(),
+): CheckedTicket[] =>
   items.flatMap((i) => {
-    const advice = stageAdvice(i, rules, true);
-    return advice.length ? [{ ...i, stage: ticketStage(i, rules).stage, advice }] : [];
+    const unexplained = closings.get(i.ref) ?? null;
+    const advice = stageAdvice(i, rules, true, unexplained);
+    return advice.length ? [{ ...i, stage: ticketStage(i, rules).stage, advice, unexplained }] : [];
   });
+
+/**
+ * The sprint's tickets to fix. On one person's roadmap, a comment that's missing is for whoever
+ * closed the ticket: theirs are added whoever was assigned, and others' aren't asked of them.
+ */
+export function sprintFixes(
+  items: readonly SprintItem[],
+  found: readonly CheckedTicket[],
+  rules: StageRules,
+  only: Person | null,
+): CheckedTicket[] {
+  const asked = found.filter(
+    (i) =>
+      i.unexplained &&
+      (!only || !i.unexplained.by || sameUser(i.unexplained.by.username, only.username)),
+  );
+  const closings = new Map(asked.flatMap((i) => (i.unexplained ? [[i.ref, i.unexplained]] : [])));
+  const here = new Set(items.map((i) => i.ref));
+  const closedByThem = only ? asked.filter((i) => i.unexplained?.by && !here.has(i.ref)) : [];
+  return toFix([...items, ...closedByThem], rules, closings);
+}
 
 /** Above the chart: the tickets whose status doesn't fit where they are, and what to do. */
 export function StatusFixes({
@@ -90,7 +118,7 @@ export function StatusFixes({
   const last = useRef({ key: "", at: 0 });
   const key = `${group}\n${milestone}`;
   useEffect(() => {
-    if (!on || !current) return;
+    if (!on) return;
     // The page shows its kept copy, then GitLab's seconds later: one read of these does for both.
     if (last.current.key === key && Date.now() - last.current.at < 15_000) return;
     last.current = { key, at: Date.now() };
@@ -103,16 +131,16 @@ export function StatusFixes({
       .catch(() => {
         if (last.current.key === key) last.current = { key: "", at: 0 };
       });
-  }, [on, current, key, group, milestone, syncedAt]);
+  }, [on, key, group, milestone, syncedAt]);
 
   if (!on) return null;
   const theirs = (xs: readonly CheckedTicket[]) =>
     only ? xs.filter((i) => i.assignees.some((a) => sameUser(a.username, only.username))) : xs;
-  const inSprint = toFix(items, rules);
-  const shown = current && found?.key === key ? found.value : null;
+  const shown = found?.key === key ? found.value : null;
+  const inSprint = sprintFixes(items, shown?.sprint ?? [], rules, only);
   // One just moved into the sprint is there already.
   const here = new Set(items.map((i) => i.ref));
-  const noSprint = theirs(shown?.outside ?? []).filter((i) => !here.has(i.ref));
+  const noSprint = theirs((current && shown?.outside) || []).filter((i) => !here.has(i.ref));
   const n = inSprint.length + noSprint.length;
   if (n === 0) return null;
   return (
@@ -132,7 +160,7 @@ export function StatusFixes({
         </div>
         <FixList title="In this sprint" items={inSprint} rules={rules} />
         <FixList title="Not in a sprint" items={noSprint} rules={rules} />
-        {shown?.truncated && (
+        {current && shown?.truncated && (
           <p className="text-sm text-warn-ink">
             There are more tickets in no sprint than were read, so some may be missing here.
           </p>

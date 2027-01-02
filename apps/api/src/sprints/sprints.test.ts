@@ -58,9 +58,28 @@ function fakeGitLab() {
     mode: "ok" as "ok" | "down" | "ratelimit" | "nogroup",
     graphqlCalls: 0,
     auth: [] as string[],
+    issueQuery: "",
   };
   const impl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
+    if (url.pathname === "/api/v4/groups/my-team/issues") {
+      state.issueQuery = url.search;
+      const issue = (iid: number, over: object = {}) => ({
+        references: { full: `my-team/core#${iid}` },
+        user_notes_count: 0,
+        moved_to_id: null,
+        closed_by: { username: "alex", name: "Alex", avatar_url: "/uploads/alex.png" },
+        _links: { closed_as_duplicate_of: null },
+        ...over,
+      });
+      return Response.json([
+        issue(1),
+        issue(2, { user_notes_count: 2 }),
+        issue(3, { moved_to_id: 77 }),
+        issue(4, { _links: { closed_as_duplicate_of: `${GITLAB}/api/v4/projects/1/issues/9` } }),
+        issue(5, { closed_by: null }),
+      ]);
+    }
     if (url.pathname !== "/api/graphql") return new Response("nope", { status: 404 });
     state.graphqlCalls++;
     state.auth.push(new Headers(init?.headers).get("authorization") ?? "");
@@ -229,6 +248,19 @@ describe("GitLab sprint source", () => {
     const t = setup();
     await t.source.milestones(session({ accessToken: "sams-token" }), "my-team");
     expect(new Set(t.gl.state.auth)).toEqual(new Set(["Bearer sams-token"]));
+  });
+
+  it("finds tickets closed with nothing saying why, and who closed them", async () => {
+    const { source, gl } = setup();
+    const found = await source.unexplainedClosings(session(), "my-team", "Sprint 2");
+    expect([...found]).toEqual([
+      [
+        "my-team/core#1",
+        { by: { username: "alex", name: "Alex", avatarUrl: `${PUBLIC_GITLAB}/uploads/alex.png` } },
+      ],
+      ["my-team/core#5", { by: null }],
+    ]);
+    expect(gl.state.issueQuery).toContain("milestone=Sprint+2&state=closed");
   });
 
   it("reports an unknown or invisible group as not found", async () => {

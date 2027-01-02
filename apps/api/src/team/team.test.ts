@@ -483,6 +483,10 @@ async function setup(
     closed: [] as number[],
     starts: {} as Record<string, string>,
     busy: false,
+    /** Labels by iid, for the sprint's tickets. */
+    labels: {} as Record<number, string[]>,
+    closings: (): Map<string, { by: { username: string; name: string; avatarUrl: null } | null }> =>
+      new Map(),
   };
   // Open tickets by assignee across the group (#273): one waiting outside any sprint and quiet
   // for 11 days, one waiting in Sprint 2 and changed 2 days ago, one in progress.
@@ -517,6 +521,7 @@ async function setup(
       items: planning.backlogCut ? [] : backlog.map((b) => ({ ...b })),
       truncated: planning.backlogCut,
     }),
+    unexplainedClosings: async () => planning.closings(),
     // Issues' start dates (#355), by ref; one that isn't set is null, "?" one unreadable.
     startDates: async (_s: Session, refs: string[]) =>
       new Map(
@@ -558,11 +563,13 @@ async function setup(
               },
               ticket(2, ["sam", "jordan"], 8 * H),
               ticket(3, ["contractor"], 8 * H),
-            ].map((i) =>
-              planning.closed.includes(i.iid)
-                ? { ...i, state: "closed" as const, closedAt: "2026-11-28T10:00:00.000Z" }
-                : i,
-            ),
+            ]
+              .map((i) => ({ ...i, labels: planning.labels[i.iid] ?? i.labels }))
+              .map((i) =>
+                planning.closed.includes(i.iid)
+                  ? { ...i, state: "closed" as const, closedAt: "2026-11-28T10:00:00.000Z" }
+                  : i,
+              ),
             truncated: false,
           },
   } as unknown as GitLabSprintSource;
@@ -3945,6 +3952,28 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
       outside: [],
       truncated: false,
     });
+  });
+
+  it("says who closed a ticket with nothing saying why, and still checks when that can't be read", async () => {
+    const { as, planning } = await setup();
+    planning.closed = [1];
+    planning.labels[1] = ["status::Closed"];
+    const alex = { username: "alex", name: "Alex", avatarUrl: null };
+    planning.closings = () => new Map([["my-team/core#1", { by: alex }]]);
+    const url = `/api/v1/ticket-checks?group=my-team&milestone=${encodeURIComponent("gid://gitlab/Milestone/1")}`;
+    const read = async () =>
+      (await (await as("sam").get(url)).json()) as {
+        sprint: { ref: string; unexplained: unknown; advice: { problem: string }[] }[];
+      };
+    const first = (await read()).sprint.find((i) => i.ref === "my-team/core#1");
+    expect(first).toMatchObject({
+      unexplained: { by: alex },
+      advice: [{ problem: "Closed, with no comment saying why" }],
+    });
+    planning.closings = () => {
+      throw new GitLabError("GitLab answered 502", 502);
+    };
+    expect((await read()).sprint.map((i) => i.ref)).toEqual(["my-team/core#2", "my-team/core#3"]);
   });
 
   it("asks each person to ready their own next-sprint tickets, the backlog owner to sign off (#390)", async () => {
