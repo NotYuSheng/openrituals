@@ -135,7 +135,7 @@ export function ConversationPage({
     // The window's height, less the top bar (phones) and the page's padding (#561).
     <section
       aria-label="Team conversation"
-      className="flex h-[calc(100dvh-12rem)] min-h-96 flex-col gap-3 py-2 md:h-[calc(100dvh-4rem)]"
+      className="flex h-[calc(100dvh-11rem)] min-h-fit flex-col gap-2 md:h-[calc(100dvh-2rem)]"
     >
       <h2 className="sr-only">Team conversation</h2>
       {sprints.length > 1 && (

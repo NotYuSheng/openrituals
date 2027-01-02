@@ -199,7 +199,9 @@ export function ThreadCard({
       >
         <header
           className={cn(
-            "flex flex-wrap items-center gap-x-2 gap-y-1 rounded-t-lg border-b px-3 py-1.5 text-sm",
+            "flex flex-wrap items-center gap-x-2 rounded-t-lg border-b px-3 text-sm",
+            // The buttons are 44 px already; without any, the line keeps its own space (#612).
+            !actions && "py-1.5",
             mine ? "border-primary/25 bg-accent" : "border-border bg-muted/60",
           )}
         >
