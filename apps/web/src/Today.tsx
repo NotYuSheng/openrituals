@@ -6,6 +6,7 @@ import {
   DEFAULT_TEAM_SETTINGS,
   DraftsResponseSchema,
   type DueDateMeans,
+  daysBetween,
   describeDays,
   type HealthPerson,
   HealthResponseSchema,
@@ -1060,6 +1061,7 @@ export function TodayPage({
                 group={group}
                 today={today}
                 tickPrep={extras.tickPrep}
+                rememberFold
               />
             )}
             {todo && extras.loaded && !extras.failed && needs.count === 0 && (
@@ -1243,16 +1245,42 @@ export function PrepBanner({ prep, group, today }: { prep: Prep; group: string; 
   );
 }
 
+/** "today", "tomorrow", "in 4 days". */
+function howFar(date: string, today: string): string {
+  const n = daysBetween(today, date);
+  return n === 0 ? "today" : n === 1 ? "tomorrow" : n > 1 ? `in ${n} days` : "past";
+}
+
+/**
+ * When to finish the checklist by (#605): your last working day before the session, or, once
+ * that's gone, before the session itself. `now` when that's today.
+ */
+export function prepDeadline(
+  prep: Pick<Prep, "ritual" | "lastDay">,
+  today: string,
+): { text: string; now: boolean } | null {
+  if (!prep.ritual || today > prep.ritual.date) return null;
+  if (today === prep.ritual.date) return { text: "Today, before it starts", now: true };
+  if (prep.lastDay === today) return { text: "Today, your last working day before it", now: true };
+  if (prep.lastDay && prep.lastDay > today)
+    return { text: `${longDay(prep.lastDay)}, your last working day before it`, now: false };
+  return { text: `${longDay(prep.ritual.date)}, before it starts`, now: false };
+}
+
 /**
  * Getting ready for the next retro or sprint session (#204): a checklist each person ticks off
- * in the days before it. Done, it folds to one line; the list is still there to look at.
+ * in the days before it. The whole card folds from its heading (#605), still saying when it's due
+ * and how much is done.
  */
 export function PrepCard({
   prep,
   group,
   today,
   tickPrep,
+  rememberFold = false,
 }: {
+  /** On Today: folded by hand, it stays folded for this session in this browser. */
+  rememberFold?: boolean;
   prep: Prep;
   group: string;
   today: string;
@@ -1271,16 +1299,35 @@ export function PrepCard({
           .map((g) => g.title),
       ),
   );
-  // Likewise the whole checklist: folded only if it was all done when the card appeared, so the
-  // last tick (or an untick) never swaps the layout under you.
-  const [allAtStart] = useState(() => prep.items.length > 0 && prep.items.every((i) => i.done));
   const ritual = prep.ritual;
+  const foldKey = `openrituals-prep-folded:${ritual?.milestone.id}:${ritual?.name}`;
+  // Likewise the whole checklist: folded if it was all done when the card appeared, so the last
+  // tick (or an untick) never folds it under you; or as you left it on Today.
+  const [allAtStart] = useState(() => prep.items.length > 0 && prep.items.every((i) => i.done));
+  const [open, setOpen] = useState(() => {
+    if (allAtStart || !rememberFold) return !allAtStart;
+    try {
+      return localStorage.getItem(foldKey) === null;
+    } catch {
+      return true;
+    }
+  });
+  const fold = () => {
+    setOpen(!open);
+    if (!rememberFold) return;
+    try {
+      if (open) localStorage.setItem(foldKey, "1");
+      else localStorage.removeItem(foldKey);
+    } catch {
+      // A private window: the choice lasts this visit.
+    }
+  };
   // No items: the checklist is off, nothing to show.
   if (!ritual || prep.items.length === 0) return null;
   const total = prep.items.length;
   const done = prep.items.filter((i) => i.done).length;
   const all = done === total;
-  const when = ritual.date === today ? "Today" : longDay(ritual.date);
+  const by = all ? null : prepDeadline(prep, today);
   const tick = async (item: string, value: boolean) => {
     setBusy(item);
     setError(null);
@@ -1412,18 +1459,55 @@ export function PrepCard({
           {all ? <Check className="size-5" /> : <ListChecks className="size-5" />}
         </span>
         <div className="flex min-w-0 flex-1 flex-col">
-          <h3 id={id} className="font-bold">
-            {all ? "Ready for" : "Get ready for"} the {ritual.name.toLowerCase()}
+          <h3 id={id} className="text-lg font-bold">
+            {/* The whole heading row folds the card; stretched over it, so it's easy to hit. */}
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={`${id}-list`}
+              onClick={fold}
+              className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 text-left"
+            >
+              <span>
+                {all ? "Ready for" : "Get ready for"} the {ritual.name.toLowerCase()}
+              </span>
+              <span className="flex items-center gap-1.5 text-sm font-semibold whitespace-nowrap tabular-nums text-ink-2">
+                {done}/{total}
+                <span className="sr-only"> done</span>
+                <ChevronRight
+                  aria-hidden="true"
+                  className={cn("size-5 transition-transform", open && "rotate-90")}
+                />
+              </span>
+            </button>
           </h3>
-          <p className="text-sm text-muted-foreground">
-            {when} · {ritual.milestone.title}
-            {all ? "" : " · prep done beforehand keeps the session short"}
-          </p>
+          <dl className="flex flex-wrap gap-x-8 gap-y-2">
+            <div>
+              <dt className="text-sm text-muted-foreground">
+                {ritual.name}, {ritual.milestone.title}
+              </dt>
+              <dd className="text-lg font-bold">
+                {longDay(ritual.date)}{" "}
+                <span className="text-base font-semibold text-ink-2">
+                  ({howFar(ritual.date, today)})
+                </span>
+              </dd>
+            </div>
+            {by && (
+              <div>
+                <dt className="text-sm text-muted-foreground">Finish this by</dt>
+                <dd
+                  className={cn(
+                    "text-lg font-bold",
+                    by.now && "rounded-md bg-amber-soft px-2 text-amber-ink",
+                  )}
+                >
+                  {by.text}
+                </dd>
+              </div>
+            )}
+          </dl>
         </div>
-        <span className="pt-0.5 text-sm font-semibold whitespace-nowrap tabular-nums text-ink-2">
-          {done}/{total}
-          <span className="sr-only"> done</span>
-        </span>
       </div>
       <div
         role="progressbar"
@@ -1442,20 +1526,9 @@ export function PrepCard({
       <p className="sr-only" aria-live="polite">
         {done} of {total} done
       </p>
-      {allAtStart ? (
-        <details className="group">
-          <summary className="flex min-h-11 cursor-pointer items-center gap-1.5 text-sm text-primary">
-            <ChevronRight
-              aria-hidden="true"
-              className="size-4 transition-transform group-open:rotate-90"
-            />
-            Show the checklist
-          </summary>
-          {list}
-        </details>
-      ) : (
-        list
-      )}
+      <div id={`${id}-list`} hidden={!open}>
+        {list}
+      </div>
       {error && (
         <p role="alert" className="text-sm text-warn-ink">
           {error}

@@ -22,7 +22,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     id: "2027-01-02-needs-you",
     date: "2027-01-02",
     title: "What needs you stands out on Today",
-    text: "Today now opens with a banner that says how many things need you and what they are. It's red when something is late.",
+    text: "Today now opens with a banner that says how many things need you and what they are. It's red when something is late. The Get ready card folds from its heading, and says when the session is and when to finish by.",
     area: "Today",
   },
   {
