@@ -518,7 +518,10 @@ function About({ group, meta }: { group: string; meta: Meta }) {
           <Row name="Group">{group || "none chosen"}</Row>
           <Row name="OpenRituals">{meta.version}</Row>
           <Row name="API">
-            <a href="/docs" className="inline-flex min-h-11 items-center text-primary underline">
+            <a
+              href="/docs"
+              className="-my-2.5 inline-flex min-h-11 items-center text-primary underline"
+            >
               API docs
             </a>
           </Row>

@@ -90,7 +90,8 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionInfo[] = [
     id: "about",
     name: "GitLab & about",
     heading: "This instance",
-    blurb: "The GitLab this instance uses, its edition, and versions.",
+    blurb:
+      "The GitLab this instance uses, its edition and versions, the API docs, and installing the app.",
   },
 ];
 

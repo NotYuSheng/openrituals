@@ -54,6 +54,8 @@ if (typeof window !== "undefined") {
   });
   window.addEventListener("appinstalled", () => setOffer(null));
 }
+/** The offer kept, if there is one. */
+export const installOffer = () => offer;
 const onOffer = (l: () => void) => {
   offerListeners.add(l);
   return () => {
@@ -63,11 +65,7 @@ const onOffer = (l: () => void) => {
 
 /** "Install the app": the browser's prompt where there is one, instructions on iOS. */
 export function InstallApp() {
-  const prompt = useSyncExternalStore(
-    onOffer,
-    () => offer,
-    () => null,
-  );
+  const prompt = useSyncExternalStore(onOffer, installOffer, installOffer);
   const standalone =
     window.matchMedia?.("(display-mode: standalone)").matches ||
     (navigator as { standalone?: boolean }).standalone === true;
@@ -78,9 +76,10 @@ export function InstallApp() {
         type="button"
         variant="outline"
         className="min-h-11 self-start"
-        onClick={async () => {
-          await prompt.prompt();
+        // Each offer works once: gone as it's used, whatever comes of it (#622 review).
+        onClick={() => {
           setOffer(null);
+          prompt.prompt().catch(() => undefined);
         }}
       >
         Install the app
