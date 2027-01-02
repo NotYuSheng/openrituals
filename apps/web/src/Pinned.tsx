@@ -1,6 +1,7 @@
 import { reminderExcerpt, type TeamConversation, type TeamMessage } from "@openrituals/shared";
-import { Pin } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Pin, PinOff } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { IconAction } from "./IconAction.js";
 
 type Person = TeamConversation["people"][number];
 
@@ -25,38 +26,52 @@ export function PinnedStrip({
 }) {
   if (pinned.length === 0) return null;
   return (
+    // One line (#612): the room goes to the messages. Several show two at a time, and scroll.
     <section
       aria-label="Pinned messages"
-      className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-3"
+      className="flex shrink-0 items-start gap-2 rounded-lg border border-border bg-muted/40 pl-3"
     >
-      <h4 className="flex items-center gap-1.5 text-sm font-semibold">
+      <h4 className="flex min-h-11 items-center gap-1.5 text-sm font-semibold">
         <Pin aria-hidden="true" className="size-4" />
-        Pinned ({pinned.length})
+        <span className="sr-only sm:not-sr-only">Pinned ({pinned.length})</span>
+        {/* On a phone too, when there are more than show at once (#613 review). */}
+        {pinned.length > 1 && (
+          <span aria-hidden="true" className="sm:hidden">
+            {pinned.length}
+          </span>
+        )}
       </h4>
-      <ul className="flex flex-col gap-1">
+      <ul
+        className={cn(
+          "relative min-w-0 flex-1 [&_button]:focus-visible:-outline-offset-3",
+          pinned.length > 2 && "max-h-22 overflow-y-auto",
+        )}
+      >
         {pinned.map((m) => {
           const author = personOf(m.author)?.name ?? "Someone who's left";
           const by = m.pinned ? (personOf(m.pinned.by)?.name ?? "someone who's left") : null;
           return (
-            <li key={m.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-              <span className="min-w-0 flex-1">
+            <li key={m.id} className="flex items-center text-sm">
+              <button
+                type="button"
+                title="Go to message"
+                className="min-h-11 min-w-0 flex-1 cursor-pointer truncate rounded-md px-1 text-left hover:underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                onClick={() => onGo(m)}
+              >
+                <span className="sr-only">Go to message from </span>
                 <span className="font-semibold">{author}:</span>{" "}
                 <span className="text-ink-2">{reminderExcerpt(m.text) || "(no text)"}</span>
                 {by && <span className="text-muted-foreground"> · pinned by {by}</span>}
-              </span>
-              <Button type="button" variant="outline" className="min-h-11" onClick={() => onGo(m)}>
-                Go to message<span className="sr-only"> from {author}</span>
-              </Button>
+              </button>
               {canPin && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="min-h-11"
-                  disabled={busy}
+                <IconAction
+                  icon={PinOff}
+                  label={`Unpin ${author}'s message`}
+                  hint="Unpin"
+                  hintSide="left"
+                  disabled={Boolean(busy)}
                   onClick={() => onUnpin(m)}
-                >
-                  Unpin<span className="sr-only"> {author}'s message</span>
-                </Button>
+                />
               )}
             </li>
           );

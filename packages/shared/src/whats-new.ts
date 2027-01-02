@@ -19,6 +19,13 @@ export interface WhatsNewEntry {
 /** Newest first. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2027-01-02-conversation-room",
+    date: "2027-01-02",
+    title: "More room to read the team conversation",
+    text: "Messages get more of the window, and never less than about half of it. A pinned message takes one line: press it to go to the message. The box to write in grows as you type.",
+    area: "Team conversation",
+  },
+  {
     id: "2027-01-02-agent-tools",
     date: "2027-01-02",
     title: "Agents can do two more things for you",

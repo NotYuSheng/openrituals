@@ -405,9 +405,9 @@ export function TeamConversationPanel({
     <section
       aria-labelledby={`${id}-h`}
       className={cn(
-        "flex flex-col gap-3 rounded-xl border border-border bg-card p-4",
+        "flex flex-col rounded-xl border border-border bg-card",
         // Fills the height it's given, the messages taking what the box to write leaves (#561).
-        tall && "min-h-0 flex-1",
+        tall ? "flex-1 gap-2 p-2 sm:p-3" : "gap-3 p-4",
       )}
     >
       {/* Named for screen readers only: the page and the pop-up say what it is, and the room
@@ -486,13 +486,7 @@ export function TeamConversationPanel({
           {shown === current ? "Nothing yet this sprint." : "Nothing was written in this sprint."}
         </p>
       )}
-      <div
-        className={cn(
-          "relative",
-          tall && "flex min-h-0 flex-1 flex-col",
-          top.length === 0 && "hidden",
-        )}
-      >
+      <div className={cn("relative", tall && "flex flex-1 flex-col", top.length === 0 && "hidden")}>
         {/* Focusable, so the keyboard can scroll it. Its place is kept by useMessageScroll. */}
         <section
           ref={box}
@@ -501,8 +495,12 @@ export function TeamConversationPanel({
           tabIndex={0}
           onScroll={onScroll}
           className={cn(
-            "relative overflow-y-auto rounded-lg border border-border p-3 [overflow-anchor:none] focus-visible:outline-2 focus-visible:outline-ring",
-            tall ? "min-h-40 flex-1" : "max-h-[45dvh] sm:max-h-[min(36rem,60dvh)]",
+            "relative overflow-y-auto [overflow-anchor:none] focus-visible:outline-2 focus-visible:outline-ring",
+            // Never under 45% of the window (#612): past that the page or pop-up scrolls instead.
+            // Sized apart from its messages, so that least height is all it asks for.
+            tall
+              ? "min-h-[max(12rem,45dvh)] flex-1 p-1 [contain:size]"
+              : "max-h-[45dvh] rounded-lg border border-border p-3 sm:max-h-[min(36rem,60dvh)]",
           )}
         >
           <div ref={list} className="flex flex-col gap-3 pb-6">
@@ -919,7 +917,7 @@ function Message({
             </div>
           </form>
         ) : (
-          <Markdown text={m.text} ctx={ctx} className="text-ink-2" />
+          <Markdown text={m.text} ctx={ctx} className="max-w-[60ch] text-ink-2" />
         )}
         {mode === "reply" && (
           <form

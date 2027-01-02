@@ -348,7 +348,8 @@ export function RefTextarea({
           // The kit textarea grows with its text; start it tall enough to write a few lines.
           className={cn(
             "bg-card text-sm",
-            compact ? "min-h-16" : "min-h-36",
+            // Docked under a conversation: one line until there's more to write (#612).
+            docked ? "min-h-11" : compact ? "min-h-16" : "min-h-36",
             docked && "max-h-[30dvh] overflow-y-auto",
           )}
         />
