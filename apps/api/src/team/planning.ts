@@ -8,12 +8,14 @@ import {
   dayAvailability,
   daysPerWeekIn,
   eachDay,
+  freeTodoLabels,
   type GoalOutcome,
   type GoalPartOutcome,
   goalPartRecord,
   HOURS_PER_DAY,
   isStarted,
   type LastSprint,
+  labelAsSpelled,
   PlanInputSchema,
   type PlanItemInput,
   PlanningResponseSchema,
@@ -31,7 +33,6 @@ import {
   sprintGoal,
   type TeamSettings,
   timeOffType,
-  todoLabelIn,
 } from "@openrituals/shared";
 import type { AuthVariables } from "../auth/routes.js";
 import type { Session } from "../auth/sessions.js";
@@ -210,15 +211,7 @@ async function loadPlanning(
   // Ready for a sprint, by the team's labels (#238): those go first in the picker (#239).
   const readyLabels = settings.session.ready.labels;
   // Sorting into the backlog (#335), when the team has a backlog label.
-  const sorts = sortLabelsOf(settings);
-  const sortLabels = sorts && {
-    ...sorts,
-    // What a planned ticket gets (#631), only if the group has it: adding a label GitLab doesn't
-    // have would make one. Without it, planning still works.
-    planned: sorts.todo.length
-      ? todoLabelIn(await sprints.groupLabels(session, team.group.path).catch(() => []), settings)
-      : null,
-  };
+  const sortLabels = await sortLabelsIn(sprints, session, team, settings);
   const tickets = new Map<string, PlanTicket>();
   const add = (i: (typeof sprint.items)[number], inSprint: boolean) =>
     tickets.set(
@@ -404,7 +397,7 @@ export function sortLabelsOf(settings: TeamSettings): SortLabels | null {
     blocked: planning.blockedLabel ?? status.blocked[0] ?? null,
     blockedAll: status.blocked,
     unsorted: planning.unsortedLabels,
-    todo: planning.todoLabels,
+    todo: freeTodoLabels(settings),
     planned: null,
     epics: planning.uncheckedLabels,
     sorted: [
@@ -414,6 +407,30 @@ export function sortLabelsOf(settings: TeamSettings): SortLabels | null {
       ...status.waiting,
       ...status.done,
     ],
+  };
+}
+
+/**
+ * The same with the labels as the GitLab group spells them, and the To Do label a planned ticket
+ * gets (#631), null when the group has none: adding a label GitLab doesn't have would make one. If
+ * they can't be read this fails, rather than write a plan with part of its changes left out.
+ */
+export async function sortLabelsIn(
+  sprints: SprintService,
+  session: Session,
+  team: Team,
+  settings: TeamSettings,
+): Promise<SortLabels | null> {
+  const s = sortLabelsOf(settings);
+  if (!s) return null;
+  const names = await sprints.groupLabels(session, team.group.path);
+  const spelled = (l: string) => labelAsSpelled(names, l) ?? l;
+  return {
+    ...s,
+    backlog: s.backlog && spelled(s.backlog),
+    blocked: s.blocked && spelled(s.blocked),
+    unsorted: s.unsorted.map(spelled),
+    planned: s.todo.map((l) => labelAsSpelled(names, l)).find((l) => l !== null) ?? null,
   };
 }
 
@@ -657,13 +674,14 @@ async function writePlan(
       change.dates = { startDate: item.startDate, dueDate };
     }
     try {
-      if (Object.keys(change).length && t.workItemId) {
-        await sprints.updateWorkItem(session, t.workItemId, change);
-      }
-      // Sorting (#335), and To Do or back to the backlog (#631): its labels, by name.
+      // Sorting (#335), and To Do or back to the backlog (#631): its labels, by name. First, so
+      // that if either part fails, the ticket is still where the next try finds what's left.
       const label = labels.get(ref);
       if (kinds.has("label") && label) {
         await sprints.changeLabels(session, ref, { add: label.add, remove: label.remove });
+      }
+      if (Object.keys(change).length && t.workItemId) {
+        await sprints.updateWorkItem(session, t.workItemId, change);
       }
       results.push({ ref, ok: true, error: null });
     } catch (err) {

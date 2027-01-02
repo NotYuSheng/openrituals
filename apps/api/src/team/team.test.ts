@@ -3669,7 +3669,7 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
   });
 
   it("changes a planned ticket's label to To Do, as GitLab spells it (#631)", async () => {
-    const { as, writes, backlog, planning } = await setup();
+    const { as, writes, backlog, planning, clock } = await setup();
     backlog[0] = {
       ...(backlog[0] as (typeof backlog)[number]),
       workItemId: "gid://gitlab/WorkItem/7",
@@ -3700,6 +3700,24 @@ describe("API tokens, drafts and approvals (#30, #31)", () => {
     expect(writes.filter((w) => w.id === ref)).toEqual([
       { id: ref, change: { labels: { add: ["status::To Do"], remove: ["status::Backlog"] } } },
     ]);
+    // Taken out: its label goes first, so it isn't lost when the rest fails (core#2 always does).
+    planning.labels[2] = ["status::To Do"];
+    clock.t += 6 * 60_000;
+    writes.length = 0;
+    await as("jordan").send("PUT", url, {
+      goal: "",
+      items: now.items.filter((i: { ref: string }) => i.ref !== "my-team/core#2"),
+    });
+    const failed = await (
+      await as("jordan").send("POST", commit, { overrideReason: "testing labels" })
+    ).json();
+    expect(failed.results).toContainEqual(
+      expect.objectContaining({ ref: "my-team/core#2", ok: false }),
+    );
+    expect(writes).toContainEqual({
+      id: "my-team/core#2",
+      change: { labels: { add: ["status::Backlog"], remove: ["status::To Do"] } },
+    });
   });
 
   it("shows referenced tickets' titles, read as the reader (#221)", async () => {
@@ -10769,6 +10787,24 @@ describe("sprint session API", () => {
     expect((await patch(as, "jordan", { decisions: { "my-team/core#3": "close" } })).status).toBe(
       400,
     );
+  });
+
+  it("puts Backlog back on a To Do ticket the review sends to the backlog (#631)", async () => {
+    const { as, writes, planning } = await setup();
+    planning.groupLabels = ["status::To Do", "status::Backlog"];
+    planning.labels[3] = ["status::To Do"];
+    await as("jordan").send("PATCH", "/api/v1/team-settings?group=my-team", {
+      planning: { backlogLabel: "status::backlog" },
+    });
+    await patch(as, "jordan", { decisions: { "my-team/core#3": "backlog" } });
+    await as("jordan").send("POST", S.replace("/sessions?", "/sessions/apply?"));
+    expect(writes).toEqual([
+      {
+        id: "my-team/core#3",
+        change: { labels: { add: ["status::Backlog"], remove: ["status::To Do"] } },
+      },
+      { id: "gid://gitlab/WorkItem/3", change: { milestoneId: null } },
+    ]);
   });
 
   it("leaves a ticket closed after its decision alone, and shows the plan's goal", async () => {

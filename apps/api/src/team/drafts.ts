@@ -979,6 +979,11 @@ export async function describeWrite(
         `${i.ref} → ${i.assignees.join(", ") || "unassigned"} · ${i.startDate ?? "no start"} – ${i.dueDate ?? "no due date"}`,
       );
     }
+    if ((await settingsOf(deps.availability, team)).planning.backlogLabel) {
+      lines.push(
+        "Status labels change too: To Do on planned tickets not started yet, Backlog on To Do ones taken out, and any sorting saved with the plan",
+      );
+    }
     if (typeof body.overrideReason === "string") lines.push(`Override: ${body.overrideReason}`);
     return {
       kind,

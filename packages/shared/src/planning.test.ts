@@ -333,6 +333,28 @@ describe("sorting issues into the backlog (#335)", () => {
     expect(plan(t([To], out), false)).toEqual([["status::In Refinement"], [To]]);
     expect(plan(t([To], { ...out, started: true }), false)).toBeNull();
     expect(plan(t(["bug"], out), false)).toBeNull();
+    // Ready needs no Backlog beside it; Blocked stays on.
+    expect(plan(t([To, S.sorted[0] as string], out), false)).toEqual([[], [To]]);
+    // A status the settings don't name isn't replaced, nor doubled.
+    expect(plan(t(["status::Testing"]))).toBeNull();
+    expect(plan(t(["status::Blocked", "status::In Refinement"]))).toBeNull();
+    // Blocked on top of a status: the status changes, Blocked stays.
+    const P = { ...L, blocked: "blocked", blockedAll: ["blocked"] };
+    const held = t(["blocked", "status::In Refinement"], { place: "blocked" });
+    expect(plan(held, true, P)).toEqual([[To], ["status::In Refinement"]]);
+    // From the sprint to Blocked: no longer To Do.
+    const sprint = t([To], out);
+    const toBlocked = (labels: typeof L) => {
+      const c = planLabelChanges(
+        [],
+        new Map([["a#1", sprint]]),
+        [{ ref: "a#1", to: "blocked" }],
+        labels,
+      );
+      return [c.get("a#1")?.add, c.get("a#1")?.remove];
+    };
+    expect(toBlocked(P)).toEqual([["blocked", "status::In Refinement"], [To]]);
+    expect(toBlocked({ ...L, blocked: "status::Blocked" })).toEqual([["status::Blocked"], [To]]);
     const back = t([To], out);
     expect(
       planChanges([], new Map([[back.ref, back]]), [], L).find((c) => c.kind === "label"),
