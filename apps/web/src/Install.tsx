@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Button } from "@/components/ui/button";
 import { onOfflineData } from "./offline.js";
 
 /** Says when the page shows data saved for offline use, and when it was saved. */
@@ -36,40 +37,62 @@ interface InstallPrompt extends Event {
 export const isIosBrowser = (ua: string, standalone: boolean) =>
   /iPad|iPhone|iPod/.test(ua) && !standalone;
 
+/**
+ * The browser's offer to install, made once as the app opens: kept from then (#621), so it's still
+ * there whenever Settings is opened.
+ */
+let offer: InstallPrompt | null = null;
+const offerListeners = new Set<() => void>();
+const setOffer = (o: InstallPrompt | null) => {
+  offer = o;
+  for (const l of offerListeners) l();
+};
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    setOffer(e as InstallPrompt);
+  });
+  window.addEventListener("appinstalled", () => setOffer(null));
+}
+const onOffer = (l: () => void) => {
+  offerListeners.add(l);
+  return () => {
+    offerListeners.delete(l);
+  };
+};
+
 /** "Install the app": the browser's prompt where there is one, instructions on iOS. */
-export function InstallHint() {
-  const [prompt, setPrompt] = useState<InstallPrompt | null>(null);
+export function InstallApp() {
+  const prompt = useSyncExternalStore(
+    onOffer,
+    () => offer,
+    () => null,
+  );
   const standalone =
     window.matchMedia?.("(display-mode: standalone)").matches ||
     (navigator as { standalone?: boolean }).standalone === true;
-  useEffect(() => {
-    const keep = (e: Event) => {
-      e.preventDefault();
-      setPrompt(e as InstallPrompt);
-    };
-    window.addEventListener("beforeinstallprompt", keep);
-    return () => window.removeEventListener("beforeinstallprompt", keep);
-  }, []);
   if (standalone) return null;
   if (prompt) {
     return (
-      <>
-        {" · "}
-        <button
-          type="button"
-          className="min-h-11 text-primary underline underline-offset-2"
-          onClick={async () => {
-            await prompt.prompt();
-            setPrompt(null);
-          }}
-        >
-          Install the app
-        </button>
-      </>
+      <Button
+        type="button"
+        variant="outline"
+        className="min-h-11 self-start"
+        onClick={async () => {
+          await prompt.prompt();
+          setOffer(null);
+        }}
+      >
+        Install the app
+      </Button>
     );
   }
   if (isIosBrowser(navigator.userAgent, standalone)) {
-    return <> · To install: Share, then Add to Home Screen</>;
+    return (
+      <p className="text-sm text-muted-foreground">
+        To install the app: Share, then Add to Home Screen.
+      </p>
+    );
   }
   return null;
 }

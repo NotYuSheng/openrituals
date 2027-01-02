@@ -9,6 +9,7 @@ import {
 } from "@openrituals/shared";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Sidebar, TabBar } from "./AppShell.js";
 import { AuditPage } from "./Audit.js";
 import { AvatarPolicyContext } from "./Avatar.js";
@@ -19,7 +20,7 @@ import { GetReadyPage } from "./GetReady.js";
 import { DOCS_URL, DocsUrlContext, GitLabUrlContext } from "./GuideLink.js";
 import { HealthPage } from "./Health.js";
 import { InboxPage } from "./Inbox.js";
-import { InstallHint, OfflineBanner } from "./Install.js";
+import { OfflineBanner } from "./Install.js";
 import { NOTIFICATIONS_CHANGED } from "./Notifications.js";
 import { mayLeave, type Page, readGroup, setGroupInUrl, usePage } from "./nav.js";
 import { clearOfflineData, forgetPush, noteResponse } from "./offline.js";
@@ -345,7 +346,11 @@ export function App() {
             <main
               id="main"
               tabIndex={-1}
-              className="mx-auto max-w-[1360px] px-4 pt-2 pb-24 leading-normal outline-none sm:px-6 md:pt-4 md:pb-24"
+              className={cn(
+                "mx-auto max-w-[1360px] px-4 pt-2 pb-24 leading-normal outline-none sm:px-6 md:pt-4",
+                // It fills the window, and has no round button to leave room for (#621).
+                page === "conversation" && "md:pb-4",
+              )}
             >
               <OfflineBanner />
 
@@ -378,14 +383,6 @@ export function App() {
                       {pageFor(instance, signedIn.gitlabUserId)}
                     </div>
                   ))}
-
-              {signedIn && meta.kind === "ok" && (
-                <p className="mt-8 text-sm text-muted-foreground [&_a]:text-primary [&_a]:underline">
-                  API {meta.value.version} · GitLab {meta.value.gitlabUrl ?? "not configured"} ·{" "}
-                  <a href="/docs">API docs</a>
-                  <InstallHint />
-                </p>
-              )}
             </main>
           </div>
           {signedIn && (
